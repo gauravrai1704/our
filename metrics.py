@@ -78,6 +78,10 @@ class LPIPSMetric:
             self.fn = lpips.LPIPS(net="alex", verbose=False).to(device).eval()
         except ImportError:
             self.fn = None
+        except Exception as e:  # e.g. no internet for the AlexNet weights: never kill a run over a metric
+            print(f"WARNING: LPIPS disabled ({type(e).__name__}: {e}); pre-download it with "
+                  "python -c \"import lpips; lpips.LPIPS(net='alex')\"")
+            self.fn = None
 
     @torch.no_grad()
     def __call__(self, pred, gt):
