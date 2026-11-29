@@ -81,6 +81,14 @@ def external_rows(runs_dir, registry):
     return rows
 
 
+def runs_cfg(runs_dir, name):
+    p = os.path.join(runs_dir, name, "config.yaml")
+    if not os.path.exists(p):
+        return {}
+    import yaml
+    return yaml.safe_load(open(p)) or {}
+
+
 def table(header, rows):
     md = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     md += ["| " + " | ".join(r) + " |" for r in rows]
@@ -154,7 +162,7 @@ def main():
     rows = []
     for g, rs in sorted(cl_groups.items()):
         h = [r["history"][-1] for r in rs]
-        if not any(x.get("inferred") for x in h):
+        if not any(x.get("inferred") or x.get("ncm") or x.get("ncm_early") for x in h):
             continue
         def racc(key):
             out = []
@@ -164,11 +172,13 @@ def main():
                 out.append(float(np.mean(hits)) if hits else None)
             return out
         rows.append([g, ms([acc(x["oracle"], tasks) for x in h]), ms([acc(x.get("inferred"), tasks) for x in h]),
-                     ms([acc(x.get("ncm"), tasks) for x in h]), ms([acc(x.get("soft"), tasks) for x in h]),
-                     ms(racc("inferred"), 3), ms(racc("ncm"), 3)])
+                     ms([acc(x.get("ncm"), tasks) for x in h]), ms([acc(x.get("ncm_early"), tasks) for x in h]),
+                     ms([acc(x.get("soft"), tasks) for x in h]),
+                     ms(racc("inferred"), 3), ms(racc("ncm"), 3), ms(racc("ncm_early"), 3)])
     if rows:
-        emit("Task-free inference (ACC, PSNR dB)", ["method", "oracle", "head (hard)", "NCM (hard)", "head (soft)",
-                                                    "head routing acc.", "NCM routing acc."], rows)
+        emit("Task-free inference (ACC, PSNR dB)", ["method", "oracle", "head (hard)", "NCM FDI (hard)",
+                                                    "NCM early feats (RwF-style)", "head (soft)",
+                                                    "head routing acc.", "NCM FDI acc.", "NCM early acc."], rows)
 
     # ---- Table 3: compound
     comp = sorted({d for rs in cl_groups.values() for r in rs for d in r["history"][-1]["oracle"].get("compound", {})})
@@ -218,11 +228,19 @@ def main():
             fp_s, q_s = [{} for _ in rs], [r["summary"] for r in rs]
         else:
             continue
-        rows.append([g, qm, ms([x.get("ACC") for x in fp_s]), ms([x.get("ACC") for x in q_s]),
-                     ms([x.get("BWT") for x in fp_s]), ms([x.get("BWT") for x in q_s]), ms([x.get("FGT") for x in q_s])])
+        qcfg = runs_cfg(a.runs, rs[0]["name"]).get("qat", {})
+        bits = f"W{qcfg.get('wbits', 8)}A{qcfg.get('abits', 8)}" + \
+            (f" ad{qcfg['adapter_bits']}" if qcfg.get("adapter_bits") else "")
+        db = rs[0].get("params", {}).get("deploy_bytes") or {}
+        per = list((db.get("per_task") or {}).values())
+        rows.append([g, qm, bits, ms([x.get("ACC") for x in fp_s]), ms([x.get("ACC") for x in q_s]),
+                     ms([x.get("BWT") for x in fp_s]), ms([x.get("BWT") for x in q_s]), ms([x.get("FGT") for x in q_s]),
+                     f"{db['base'] / 1024:.0f}" if db.get("base") else "–",
+                     f"{np.mean(per) / 1024:.1f}" if per else "–"])
     if rows:
         emit("INT8 after every task (snapshot: QAT copy of the FP32 model; quantized: INT8 from task 1 on)",
-             ["method", "mode", "ACC FP32", "ACC INT8", "BWT FP32", "BWT INT8", "FGT INT8"], rows)
+             ["method", "mode", "bits", "ACC FP32", "ACC INT8", "BWT FP32", "BWT INT8", "FGT INT8",
+              "base KB", "update KB / task"], rows)
         for g, rs in sorted(cl_groups.items()):
             if rs[0].get("R_int8"):
                 R = np.mean([np.asarray(r["R_int8"], float) for r in rs], 0)

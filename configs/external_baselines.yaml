@@ -69,15 +69,26 @@ methods:
   # ---------------- closest prior work: continual learning across degradations (MUST compare)
   RwF:
     ref: "Ashrafee & Krawczyk, Restoring Without Forgetting: Continual Learning Across Image Degradations, arXiv 2608.23799 (Aug 2026)"
-    kind: continual restoration; frozen pretrained backbone + lightweight per-domain modules, label-free routing
+    kind: continual restoration; denoising-pretrained Restormer / NAFNet frozen, one LoRA path per
+      degradation (~3.6-4.3% params each), routing by parameter-free prototype matching on frozen
+      early-encoder features
     tasks: [deblur, denoise, dehaze, derain, lowlight]
-    how: retrain           # check the paper for code; otherwise reimplement or use reported numbers
-    code: null             # not checked (arxiv.org unreachable from the sandbox)
+    how: retrain           # official code is linked from the arXiv HTML page; ALSO run rwf_style (our reimplementation)
+    code: see https://arxiv.org/html/2608.23799v1 (GitHub link on the page)
     params_M: null
     gflops: null
   RestoreMore:
-    ref: "Gao & Ma (SJTU), RestoreMore: continual capability expansion for image restoration (venue not checked)"
+    ref: "Gao & Ma (SJTU), Learning to Restore More: Continual Capability Expansion for Pretrained Image Restoration Models (venue not checked)"
     kind: continual restoration
+    tasks: null
+    how: reported
+    code: null
+    params_M: null
+    gflops: null
+
+  RwF-IG:
+    ref: "Restoring without Forgetting: Filter-Level Continual Image Restoration via Parameter-Space Integrated Gradients, arXiv 2609.38591 (Sep 2026; different paper from RwF above)"
+    kind: continual restoration, filter-level importance (integrated gradients in parameter space)
     tasks: null
     how: reported
     code: null

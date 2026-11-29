@@ -50,7 +50,7 @@ from losses import FreqSelfDistill, RunningNorm, charbonnier
 from metrics import NRMetrics, cl_summary
 from models.lora import adapter_parameters, add_task_adapters, set_active_task
 from models.net import RestoreNet, count_params, update_prototypes
-from models.quant import prepare_qat, set_act_mode
+from models.quant import deploy_size, prepare_qat, quant_kwargs, set_act_mode
 from models.teacher import build_teacher
 from models.lora import lora_modules
 
@@ -273,7 +273,7 @@ def main():
             if si == n_done - 1:
                 ck = torch.load(os.path.join(out_dir, f"stage{si}.pt"), map_location=dev, weights_only=False)
                 if ck.get("quantized") and not quantized:
-                    prepare_qat(model, ck["quantized"]["keep_fp"], ck["quantized"]["quant_attn"])
+                    prepare_qat(model, **quant_kwargs(ck["quantized"]))
                     model.to(dev)
                     quantized = True
                 model.load_state_dict(ck["model"])
@@ -372,7 +372,7 @@ def main():
         if qmode == "quantized" and not quantized:
             # convert the model itself to INT8 fake-quant (stage 0, or the first stage of a run)
             fp_ref = copy.deepcopy(model).eval()
-            prepare_qat(model, qc["keep_fp"], qc["quant_attn"])
+            prepare_qat(model, **quant_kwargs(qc))
             model.to(dev)
             calibrate(model, patches, adapter_keys, dev, qc["calib_batches"])
             print(f"  [INT8] converting model: {qc['stage_iters']} QAT iters on {sorted(patches)}")
@@ -406,17 +406,14 @@ def main():
         nr = NRMetrics(cfg.get("nr_metrics"), dev) if cfg.get("nr_metrics") and si == len(stages) - 1 else None
         res = evaluate(model, eval_sets, adapter_keys, seen, dev, routing="oracle", tile=cfg.get("eval_tile", 0), nr_fn=nr)
         multi = mode == "adapters" and len(seen) > 1
-        res_inf = evaluate(model, eval_sets, adapter_keys, seen, dev, routing="inferred", tile=cfg.get("eval_tile", 0)) \
-            if multi else None
-        res_soft = evaluate(model, eval_sets, adapter_keys, seen, dev, routing="soft", tile=cfg.get("eval_tile", 0)) \
-            if multi else None
-        res_ncm = evaluate(model, eval_sets, adapter_keys, seen, dev, routing="ncm", tile=cfg.get("eval_tile", 0)) \
-            if multi else None
+        # task-free routing modes evaluated after every stage (cfg.eval_routings)
+        routed = {r: evaluate(model, eval_sets, adapter_keys, seen, dev, routing=r, tile=cfg.get("eval_tile", 0))
+                  for r in (cfg.get("eval_routings", ["inferred", "ncm", "soft"]) if multi else [])}
         R.append(r_row(res, eval_tasks))
         res_q = res_q_ncm = None
         if qmode == "snapshot":
             q = copy.deepcopy(model)
-            prepare_qat(q, qc["keep_fp"], qc["quant_attn"])
+            prepare_qat(q, **quant_kwargs(qc))
             q.to(dev)
             calibrate(q, patches, adapter_keys, dev, qc["calib_batches"])
             if qc["stage_iters"] > 0:
@@ -428,17 +425,18 @@ def main():
                 if multi else None
             R_int8.append(r_row(res_q, eval_tasks))
             torch.save({"state_dict": q.state_dict(), "adapter_keys": adapter_keys, "seen_tasks": seen,
-                        "keep_fp": qc["keep_fp"], "quant_attn": qc["quant_attn"], "cfg": cfg,
+                        **quant_kwargs(qc), "cfg": cfg,
                         "teacher_dim": teacher.dim if teacher else 0}, os.path.join(out_dir, f"stage{si}_int8.pt"))
             print("  R_int8 row (PSNR):", [round(x, 2) for x in R_int8[-1]])
             del q
-        history.append({"stage": si, "tasks": tasks_here, "oracle": res, "inferred": res_inf, "ncm": res_ncm, "soft": res_soft,
+        history.append({"stage": si, "tasks": tasks_here, "oracle": res, **{r: routed.get(r) for r in
+                        ("inferred", "ncm", "soft", "ncm_early")},
                         "int8_oracle": res_q, "int8_ncm": res_q_ncm, "minutes": (time.time() - t0) / 60})
         torch.save({"model": live, "ema": ema.shadow, "adapter_keys": adapter_keys, "seen_tasks": seen,
                     "teacher_dim": teacher.dim if teacher else 0, "fdi_norm": fdi_norm.state_dict() if fdi_norm else None, "replay": replay.state_dict() if replay else None,
                     "ewc": ewc.state_dict(), "cfg": cfg,
                     "freq_mod": freq_mod.state_dict() if freq_mod is not None else None,
-                    "quantized": {"keep_fp": qc["keep_fp"], "quant_attn": qc["quant_attn"]} if quantized else None},
+                    "quantized": quant_kwargs(qc) if quantized else None},
                    os.path.join(out_dir, f"stage{si}.pt"))
         json.dump({"R": R, "R_int8": R_int8, "history": history}, open(partial, "w"))
         model.load_state_dict(live)
@@ -449,7 +447,10 @@ def main():
     summary = cl_summary(R, learned_at=learned_at) if mode != "joint" else {"ACC": R[-1]}
     heads = sum(p.numel() for n, p in model.named_parameters() if n.startswith(("task_head", "fdi_head")))
     params = {"deployable": count_params(model) - heads,
-              "per_adapter": {k: sum(p.numel() for p in adapter_parameters(model, k)) for k in adapter_keys.values() if k}}
+              "per_adapter": {k: sum(p.numel() for p in adapter_parameters(model, k)) for k in adapter_keys.values() if k},
+              # bytes to ship: the base once, then one adapter per new task (FP16 unless quantized)
+              "deploy_bytes": deploy_size(model, qc["wbits"], qc["adapter_bits"]) if quantized
+              else deploy_size(model)}
     out = {"eval_tasks": eval_tasks, "R": R, "summary": summary, "history": history, "params": params,
            "qat_continual": qmode}  # with "quantized", R itself is the INT8 R matrix
     if R_int8:

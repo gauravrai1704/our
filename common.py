@@ -20,8 +20,8 @@ def load_checkpoint(path, device, use_ema=True):
         if k is not None:
             add_task_adapters(model, k)
     if ck.get("quantized"):  # trained with qat.continual = quantized: rebuild the fake-quant model
-        from models.quant import prepare_qat, set_act_mode
-        prepare_qat(model, ck["quantized"]["keep_fp"], ck["quantized"]["quant_attn"])
+        from models.quant import prepare_qat, quant_kwargs, set_act_mode
+        prepare_qat(model, **quant_kwargs(ck["quantized"]))
     model.load_state_dict(ck["ema"] if use_ema and ck.get("ema") else ck["model"])
     if ck.get("quantized"):
         set_act_mode(model, "quant")
@@ -61,14 +61,14 @@ def collect_patches(cfg, ck, per_task, patch=None):
 def load_qat_checkpoint(path, device):
     """Rebuild the fake-quant INT8 model saved by qat.py."""
     from train import build_model
-    from models.quant import prepare_qat, set_act_mode
+    from models.quant import prepare_qat, quant_kwargs, set_act_mode
     ck = torch.load(path, map_location=device, weights_only=False)
     model = build_model(ck["cfg"], teacher_dim=ck.get("teacher_dim", 0))
     keys = {int(k): v for k, v in ck["adapter_keys"].items()}
     for k in keys.values():
         if k is not None:
             add_task_adapters(model, k)
-    prepare_qat(model, ck["keep_fp"], ck["quant_attn"])
+    prepare_qat(model, **quant_kwargs(ck))
     model.load_state_dict(ck["state_dict"])
     set_act_mode(model, "quant")
     return model.to(device).eval(), ck, keys

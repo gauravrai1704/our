@@ -14,6 +14,11 @@ Scheme (standard for INT8 inference engines):
   left in FP   : LayerNorm, InstanceNorm, GELU, sigmoid gates, residual adds,
                  and any layer listed in keep_fp (default: first and last conv)
 
+Bit-widths are configurable for the bit-width sweep (prepare_qat(..., wbits, abits,
+adapter_bits)): weights use symmetric [-(2^(b-1)-1), 2^(b-1)-1], activations [0, 2^b-1].
+8/8 is the deployable default; ONNX QDQ export is only valid at 8 bits (lower widths are
+simulated, as is standard for sub-8-bit studies).
+
 prepare_qat(model, keep_fp) converts the model in place. State-dict keys of the
 original weights are unchanged; quantizer buffers are added as new keys.
 """
@@ -33,8 +38,9 @@ class ActQuant(nn.Module):
           "quant" (fake-quant with frozen stats) | "observe_quant" (both; QAT warm-up)
     """
 
-    def __init__(self, momentum=0.05):
+    def __init__(self, momentum=0.05, bits=8):
         super().__init__()
+        self.bits, self.qmax = bits, 2 ** bits - 1
         self.register_buffer("lo", torch.tensor(float("inf")))
         self.register_buffer("hi", torch.tensor(float("-inf")))
         self.m = momentum
@@ -52,8 +58,8 @@ class ActQuant(nn.Module):
 
     def qparams(self):
         lo, hi = torch.clamp(self.lo, max=0.0), torch.clamp(self.hi, min=0.0)  # range must contain 0
-        scale = ((hi - lo) / 255.0).clamp_min(1e-8).reshape(1)
-        zp = torch.clamp(torch.round(-lo / scale), 0, 255).to(torch.int32).reshape(1)
+        scale = ((hi - lo) / self.qmax).clamp_min(1e-8).reshape(1)
+        zp = torch.clamp(torch.round(-lo / scale), 0, self.qmax).to(torch.int32).reshape(1)
         return scale, zp
 
     def forward(self, x):
@@ -64,19 +70,21 @@ class ActQuant(nn.Module):
         if self.mode == "observe" or torch.isinf(self.lo):
             return x
         s, z = self.qparams()
-        return torch.fake_quantize_per_tensor_affine(x, s.to(x.device), z.to(x.device), 0, 255)
+        return torch.fake_quantize_per_tensor_affine(x, s.to(x.device), z.to(x.device), 0, self.qmax)
 
 
-def fq_weight(w, enabled=True):
-    """Per-output-channel symmetric int8 fake-quant (axis 0)."""
+def fq_weight(w, enabled=True, bits=8):
+    """Per-output-channel symmetric fake-quant (axis 0) at `bits` bits."""
     if not enabled:
         return w
+    qmax = 2 ** (bits - 1) - 1
     amax = w.detach().abs().flatten(1).amax(1).clamp_min(1e-8)
-    scale = (amax / 127.0).float()
+    scale = (amax / qmax).float()
     zp = torch.zeros_like(scale, dtype=torch.int32)
-    # range -128..127 is what ONNX QDQ accepts; with scale = amax/127 the value -128 is never used,
-    # so this is still symmetric [-127, 127] (TensorRT-compatible)
-    return torch.fake_quantize_per_channel_affine(w, scale, zp, 0, -128, 127)
+    # 8 bit: range -128..127 is what ONNX QDQ accepts; with scale = amax/127 the value -128 is
+    # never used, so this is still symmetric [-127, 127] (TensorRT-compatible)
+    lo = -128 if bits == 8 else -qmax
+    return torch.fake_quantize_per_channel_affine(w, scale, zp, 0, lo, qmax)
 
 
 # ---------------------------------------------------------------- quantized layers
@@ -84,47 +92,52 @@ def fq_weight(w, enabled=True):
 class QConv2d(nn.Conv2d):
     def forward(self, x):
         on = self.q_enabled
-        return self._conv_forward(self.in_q(x) if on else x, fq_weight(self.weight, on), self.bias)
+        return self._conv_forward(self.in_q(x) if on else x, fq_weight(self.weight, on, self.wbits), self.bias)
 
 
 class QLinear(nn.Linear):
     def forward(self, x):
         on = self.q_enabled
-        return F.linear(self.in_q(x) if on else x, fq_weight(self.weight, on), self.bias)
+        return F.linear(self.in_q(x) if on else x, fq_weight(self.weight, on, self.wbits), self.bias)
 
 
 class QTaskLoRALinear(TaskLoRALinear):
     def forward(self, x):
         on = self.q_enabled
         xq = self.in_q(x) if on else x
-        y = F.linear(xq, fq_weight(self.base.weight, on), self.base.bias)
+        y = F.linear(xq, fq_weight(self.base.weight, on, self.wbits), self.base.bias)
         for t, w in active_weights(self.active):
             if t not in self.A:
                 continue
-            mid = xq @ fq_weight(self.A[t], on).t()
+            mid = xq @ fq_weight(self.A[t], on, self.adapter_bits).t()
             if on:
                 mid = self.mid_q[t](mid)
-            y = y + (w * self.alpha / self.rank) * (mid @ fq_weight(self.B[t], on).t())
+            y = y + (w * self.alpha / self.rank) * (mid @ fq_weight(self.B[t], on, self.adapter_bits).t())
         return y
 
     def add_task(self, task):
         super().add_task(task)
         if task not in self.mid_q:
-            q = ActQuant()
+            q = ActQuant(bits=self.abits)
             q.mode = self.in_q.mode
             self.mid_q[task] = q.to(self.base.weight.device)
 
 
-def _attach(m, cls):
+def _attach(m, cls, wbits=8, abits=8, adapter_bits=8):
     m.__class__ = cls
-    m.in_q = ActQuant()
+    m.in_q = ActQuant(bits=abits)
     m.q_enabled = True
+    m.wbits, m.abits, m.adapter_bits = wbits, abits, adapter_bits
     if cls is QTaskLoRALinear:
-        m.mid_q = nn.ModuleDict({t: ActQuant() for t in m.A})
+        m.mid_q = nn.ModuleDict({t: ActQuant(bits=abits) for t in m.A})
 
 
-def prepare_qat(model, keep_fp=(), quant_attn=True):
-    """Convert model in place. Returns list of (name, module) quantized compute layers."""
+def prepare_qat(model, keep_fp=(), quant_attn=True, wbits=8, abits=8, adapter_bits=None):
+    """Convert model in place. Returns list of (name, module) quantized compute layers.
+
+    wbits / abits: weight / activation bits of every quantized layer; adapter_bits: bits of
+    the per-task LoRA weights (default = wbits)."""
+    adapter_bits = adapter_bits or wbits
     qlayers = []
     lora_bases = {id(m.base) for m in model.modules() if isinstance(m, TaskLoRALinear)}
     for name, m in list(model.named_modules()):
@@ -133,20 +146,62 @@ def prepare_qat(model, keep_fp=(), quant_attn=True):
         if name.startswith("task_head") or name.startswith("fdi_head"):
             continue  # training-only heads (task_head is tiny; probe/routing can stay FP)
         if isinstance(m, TaskLoRALinear):
-            _attach(m, QTaskLoRALinear)
+            _attach(m, QTaskLoRALinear, wbits, abits, adapter_bits)
             qlayers.append((name, m))
         elif type(m) is nn.Linear and id(m) not in lora_bases:
-            _attach(m, QLinear)
+            _attach(m, QLinear, wbits, abits, adapter_bits)
             qlayers.append((name, m))
         elif type(m) is nn.Conv2d:
-            _attach(m, QConv2d)
+            _attach(m, QConv2d, wbits, abits, adapter_bits)
             qlayers.append((name, m))
     if quant_attn:
         from .net import WindowAttention
         for name, m in model.named_modules():
             if isinstance(m, WindowAttention):
-                m.q_q, m.k_q, m.v_q, m.p_q = ActQuant(), ActQuant(), ActQuant(), ActQuant()
+                m.q_q, m.k_q, m.v_q, m.p_q = (ActQuant(bits=abits), ActQuant(bits=abits),
+                                              ActQuant(bits=abits), ActQuant(bits=abits))
     return qlayers
+
+
+def quant_kwargs(qc):
+    """prepare_qat keyword arguments from a qat config / checkpoint dict."""
+    return {"keep_fp": qc.get("keep_fp", ["shallow.0", "out"]), "quant_attn": qc.get("quant_attn", True),
+            "wbits": qc.get("wbits", 8), "abits": qc.get("abits", 8), "adapter_bits": qc.get("adapter_bits")}
+
+
+def deploy_size(model, wbits=8, adapter_bits=None, fp_bits=16):
+    """Bytes to store the deployable model: {"base": bytes, "per_task": {task: bytes}}.
+
+    Quantized layers: weights at wbits (LoRA adapters at adapter_bits) + one FP16 scale per
+    output channel; everything else (keep_fp layers, biases, norms, an unquantized model)
+    at fp_bits; 2 x FP16 per activation quantizer. per_task is what one new task costs to
+    ship to a device that already holds the base model.
+    """
+    adapter_bits = adapter_bits or wbits
+    heads = ("task_head", "fdi_head")
+    base, per_task, counted = 0.0, {}, set()
+
+    def wsize(w, q, bits):
+        return w.numel() * (bits if q else fp_bits) / 8 + (w.shape[0] * 2 if q else 0)
+
+    for n, m in model.named_modules():
+        if n.startswith(heads):
+            continue
+        q = hasattr(m, "q_enabled")
+        if isinstance(m, TaskLoRALinear):
+            base += wsize(m.base.weight, q, wbits)
+            counted.add(id(m.base.weight))
+            for t in m.A:
+                per_task[t] = per_task.get(t, 0.0) + wsize(m.A[t], q, adapter_bits) + wsize(m.B[t], q, adapter_bits) \
+                    + (4 if q else 0)  # the adapter's activation quantizer
+                counted.update((id(m.A[t]), id(m.B[t])))
+        elif isinstance(m, (nn.Conv2d, nn.Linear)) and id(m.weight) not in counted:
+            base += wsize(m.weight, q, wbits)
+            counted.add(id(m.weight))
+    base += sum(p.numel() * fp_bits / 8 for n, p in model.named_parameters()
+                if not n.startswith(heads) and id(p) not in counted)
+    base += 4 * sum(1 for n, m in model.named_modules() if isinstance(m, ActQuant) and ".mid_q." not in n)
+    return {"base": base, "per_task": per_task}
 
 
 def act_quantizers(model):

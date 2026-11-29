@@ -173,6 +173,9 @@ class RestoreNet(nn.Module):
         # embeddings, refreshed from the replay buffer after every stage; no learned params
         self.register_buffer("protos", torch.zeros(n_tasks, d_fdi))
         self.register_buffer("proto_n", torch.zeros(n_tasks))
+        # RwF-style routing: prototypes of the backbone's early features (mean + std of the
+        # stem output), which stay frozen after task 1 when the base is frozen
+        self.register_buffer("protos_early", torch.zeros(n_tasks, 2 * dim))
 
         self.shallow = nn.Sequential(nn.Conv2d(3, 32, 3, 1, 1), nn.GELU())   # full-res features
         self.stem = nn.Sequential(nn.PixelUnshuffle(4), nn.Conv2d(32 * 16, dim, 1))
@@ -187,6 +190,14 @@ class RestoreNet(nn.Module):
         self.out = nn.Conv2d(32, 3, 3, 1, 1)
         nn.init.normal_(self.out.weight, std=1e-3)
         nn.init.zeros_(self.out.bias)  # starts ~identity (output ~ LQ)
+
+    def early_feat(self, lq):
+        """Mean + std pooled stem features (B, 2*dim), for prototype routing on the backbone."""
+        m = self.down
+        ph, pw = (m - lq.shape[-2] % m) % m, (m - lq.shape[-1] % m) % m
+        x = F.pad(lq, (0, pw, 0, ph), mode="reflect") if (ph or pw) else lq
+        z = self.stem(self.shallow(x)).flatten(2)
+        return torch.cat([z.mean(2), z.std(2)], 1)
 
     def forward(self, lq, return_feats=False):
         B, _, H, W = lq.shape
@@ -218,6 +229,8 @@ def update_prototypes(model, lq_by_task, bs=32):
         f = torch.cat([F.normalize(model.degr(lq[i:i + bs].to(dev)).float(), dim=1) for i in range(0, len(lq), bs)])
         model.protos[t] = F.normalize(f.mean(0), dim=0)
         model.proto_n[t] = len(f)
+        e = torch.cat([F.normalize(model.early_feat(lq[i:i + bs].to(dev)).float(), dim=1) for i in range(0, len(lq), bs)])
+        model.protos_early[t] = F.normalize(e.mean(0), dim=0)
 
 
 def count_params(model):

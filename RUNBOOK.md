@@ -155,6 +155,7 @@ One GPU:
 python experiments.py --base configs/cl_adapters.yaml --suite main     --seeds 0 1 2 --run --qat
 python experiments.py --base configs/cl_adapters.yaml --suite proposal --seeds 0 1 2 --run
 python experiments.py --base configs/cl_adapters.yaml --suite quant    --seeds 0 1 2 --run
+python experiments.py --base configs/cl_adapters.yaml --suite bits     --seeds 0 1 2 --run
 python experiments.py --base configs/cl_adapters.yaml --suite ablation --seeds 0 --scale 0.5 --run
 python experiments.py --base configs/cl_adapters.yaml --suite order    --seeds 0 --run
 ```
@@ -172,9 +173,10 @@ What each suite contains:
 
 | Suite | Runs |
 |---|---|
-| `main` | specialists ×4, joint, finetune, ER, EWC, MAS, LwF, adapters-only, proposed |
+| `main` | specialists ×4, joint, finetune, ER, EWC, MAS, LwF, adapters-only, RwF-style ×2, proposed |
 | `proposal` | ICVGIP [1] reproduction and the cumulative ladder: [1] + CL, + DINOv2 [4], + frequency [5] (+ dual [6] = proposed) |
 | `quant` | INT8 after every task: snapshot and fully quantized, for proposed / ER / finetune |
+| `bits` | bit-width sweep (W6A8, W4A8, W8A6, 4-bit adapters) for the forgetting-vs-bits figure |
 | `ablation` | one component changed at a time |
 | `order` | reversed and shuffled task orders |
 
@@ -286,7 +288,25 @@ PY
 For SR methods that expect a small LR input, give them the official `LR_bicubic` files
 instead (these dumps are bicubic-upsampled to HR size).
 
-## 10. Paper tables
+## 10. Analysis and figures
+
+```bash
+# representation drift (finding: does INT8 change how much old tasks drift?)
+for r in proposed_s0 proposed_q_quantized_s0 finetune_s0 finetune_q_quantized_s0; do
+  python analysis.py drift --run runs/$r --hq_dir datasets/DIV2K/valid_HR
+done
+python probe.py --ckpt runs/proposed_s0/stage3.pt --hq_dir datasets/DIV2K/valid_HR     # embeddings for t-SNE
+python figures.py all                                                                    # -> runs/figures/*.pdf
+python figures.py drift --runs_list runs/proposed_s0 runs/proposed_q_quantized_s0 runs/finetune_s0
+python figures.py visuals --config configs/cl_adapters.yaml --dataset Urban100_x4 --index 3 --crop 120,200,96 \
+    --ckpt Ours=runs/proposed_s0/stage3.pt --ckpt Ours-INT8=runs/proposed_q_quantized_s0/stage3.pt \
+    --ckpt Finetune=runs/finetune_s0/stage3.pt --external PromptIR=results_external/PromptIR
+```
+
+Pick visual examples on the **val** split or by a fixed rule (e.g. the median-PSNR image), not
+by searching the test set for the most flattering crop. Include one failure case.
+
+## 11. Paper tables
 
 ```bash
 python aggregate.py                      # -> runs/tables.md and runs/tables.tex
@@ -302,7 +322,7 @@ The output contains:
 
 Copy `runs/tables.tex` into the paper (needs `\usepackage{booktabs}`).
 
-## 11. Back up results
+## 12. Back up results
 
 Training outputs are not in git (`runs/` is ignored). Copy them off the lab machine
 regularly. JSON files and logs are enough for the tables; checkpoints are only needed to

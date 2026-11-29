@@ -28,7 +28,7 @@ from evaluate import build_eval_sets, evaluate
 from losses import charbonnier
 from metrics import psnr
 from models.lora import set_active_task
-from models.quant import (prepare_qat, quant_coverage, set_act_mode,
+from models.quant import (deploy_size, prepare_qat, quant_coverage, quant_kwargs, set_act_mode,
                           set_layer_quant)
 
 DEFAULTS = {
@@ -37,6 +37,7 @@ DEFAULTS = {
     "train": "all",                      # all | adapters
     "keep_fp": ["shallow.0", "out"],     # layers left in FP16/FP32 (report these!)
     "quant_attn": True, "export_size": 256, "log_every": 250,
+    "wbits": 8, "abits": 8, "adapter_bits": None,   # bit-width sweep (adapter_bits None = wbits)
 }
 
 
@@ -234,11 +235,15 @@ def main():
 
     # ---------------- PTQ baseline
     q = copy.deepcopy(fp)
-    qlayers = prepare_qat(q, qc["keep_fp"], qc["quant_attn"])
+    qlayers = prepare_qat(q, **quant_kwargs(qc))
     q.to(dev)
     cov, left_fp = quant_coverage(q, qlayers)
     print(f"\nquantized layers: {len(qlayers)}  INT8 weight coverage: {cov:.1%}  FP layers: {left_fp}")
     results["int8_weight_coverage"], results["fp_layers"] = cov, left_fp
+    results["bits"] = {k: qc[k] for k in ("wbits", "abits", "adapter_bits")}
+    results["deploy_bytes"] = deploy_size(q, qc["wbits"], qc["adapter_bits"])
+    print(f"deploy size: base {results['deploy_bytes']['base'] / 1024:.1f} KB, per task "
+          f"{ {k: round(v / 1024, 1) for k, v in results['deploy_bytes']['per_task'].items()} } KB")
     calibrate(q, patches, keys, dev, qc["calib_batches"])
     print("[PTQ]")
     results["ptq"], results["ptq_inferred"] = ev(q)
@@ -261,7 +266,7 @@ def main():
         print("[QAT eval]")
         results["qat"], results["qat_inferred"] = ev(q)
         torch.save({"state_dict": q.state_dict(), "adapter_keys": keys, "seen_tasks": seen,
-                    "keep_fp": qc["keep_fp"], "quant_attn": qc["quant_attn"], "cfg": ck["cfg"],
+                    **quant_kwargs(qc), "cfg": ck["cfg"],
                     "teacher_dim": ck.get("teacher_dim", 0)},
                    os.path.join(out_dir, "qat.pt"))
 
@@ -291,7 +296,10 @@ def main():
 
     if a.export:
         print("\n[ONNX export]")
-        results["export"] = export_onnx(q, keys, out_dir, qc["export_size"], dev)
+        if qc["wbits"] == 8 and qc["abits"] == 8 and (qc["adapter_bits"] or 8) == 8:
+            results["export"] = export_onnx(q, keys, out_dir, qc["export_size"], dev)
+        else:
+            print("skipping ONNX export: QDQ export is INT8-only (lower bit-widths are simulated)")
     json.dump(results, open(os.path.join(out_dir, "results.json"), "w"), indent=2, default=str)
     print(f"\nwrote {out_dir}/results.json")
 

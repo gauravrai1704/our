@@ -4,6 +4,7 @@ routing="oracle"   : use the ground-truth task's adapter
 routing="inferred" : pick the adapter from argmax of the FDI task head over seen tasks
                      (RQ2: can the degradation embedding replace an explicit task label?)
 routing="ncm"      : pick the adapter of the nearest task prototype (cosine, FDI space)
+routing="ncm_early": nearest prototype of the backbone's early features (RwF-style router)
 routing="soft"     : mix all adapters, weighted by softmax(task_head(fdi) / T) over seen tasks
                      (RQ4: compound degradations need several adapters at once)
 
@@ -67,6 +68,10 @@ def tiled_forward(model, x, tile=0, overlap=32):
 def route(model, lq, adapter_keys, seen_ids, mode="inferred", temp=1.0):
     """FDI-based routing. Returns (predicted task id, value for set_active_task)."""
     set_active_task(model, None)
+    if mode == "ncm_early":
+        sims = F.normalize(model.early_feat(lq).float(), dim=1) @ model.protos_early[seen_ids].t()
+        pred = seen_ids[int(sims.mean(0).argmax())]
+        return pred, adapter_keys.get(pred)
     f = model.degr(lq)
     if mode == "ncm":
         sims = F.normalize(f.float(), dim=1) @ model.protos[seen_ids].t()
@@ -124,7 +129,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
     ap.add_argument("--ckpt", required=True)
-    ap.add_argument("--routing", default="oracle", choices=["oracle", "inferred", "ncm", "soft"])
+    ap.add_argument("--routing", default="oracle", choices=["oracle", "inferred", "ncm", "ncm_early", "soft"])
     ap.add_argument("--temp", type=float, default=1.0, help="softmax temperature for --routing soft")
     ap.add_argument("--tile", type=int, default=0)
     ap.add_argument("--qat", action="store_true", help="ckpt is runs/<name>/qat/qat.pt")

@@ -21,6 +21,11 @@ Suites
   order    : the proposed method and finetune under reversed and shuffled task orders
   quant    : INT8 after every task (RQ3): snapshot QAT of the FP32 model after each task, and
              fully quantized continual learning (INT8 from task 1 on), for proposed / ER / finetune
+  bits     : bit-width sweep of fully quantized continual learning (forgetting vs bits figure):
+             weights 6 / 4 bit, activations 6 bit, 4-bit adapters on an 8-bit base
+  main also has rwf_style / rwf_style_denoise_first: our reimplementation of RwF (frozen base
+  after task 1, LoRA on every layer, no replay / EWC, routing by prototypes of frozen early
+  backbone features). RwF pretrains its backbone on denoising, hence the second order.
 """
 import argparse
 import copy
@@ -76,8 +81,21 @@ def icvgip(step=0):
     return f
 
 
-def _qat(cfg, continual):
-    cfg["qat"] = {**cfg.get("qat", {}), "continual": continual}
+def _qat(cfg, continual, **bits):
+    cfg["qat"] = {**cfg.get("qat", {}), "continual": continual, **bits}
+    return cfg
+
+
+def rwf_style(cfg):
+    """RwF (Ashrafee & Krawczyk 2026) in our framework: the base is frozen after task 1, every
+    later task gets LoRA on all linear layers, no replay / EWC / auxiliary losses, and the
+    adapter is chosen by nearest prototype of frozen early backbone features."""
+    cfg = _no_cl(cfg, "adapters")
+    cfg = _cl(cfg, shared_trainable=[])
+    cfg = _model(cfg, lora_backbone=True)
+    cfg = _loss(cfg, task=0.0, fdi=0.0, freq=0.0, dual=0.0)
+    cfg["teacher"] = "none"
+    cfg["eval_routings"] = ["ncm_early", "ncm"]
     return cfg
 
 
@@ -122,6 +140,8 @@ SUITES = {
         "mas": lambda c: _baseline(c, ewc_lambda=c["cl"].get("ewc_lambda") or 100.0, importance="mas"),
         "lwf": lambda c: _baseline(c, lwf=1.0),
         "adapters_only": lambda c: _no_cl(c, "adapters"),
+        "rwf_style": rwf_style,
+        "rwf_style_denoise_first": _then(reorder(["denoise", "sr", "deblur", "jpeg"]), rwf_style),
         "proposed": lambda c: c,
     },
     "proposal": {
@@ -155,6 +175,16 @@ SUITES = {
         "proposed_q_quantized": lambda c: _qat(c, "quantized"),
         "er_q_quantized": lambda c: _qat(_baseline(c, replay_per_task=c["cl"].get("replay_per_task") or 500), "quantized"),
         "finetune_q_quantized": lambda c: _qat(_no_cl(c, "finetune"), "quantized"),
+    },
+    "bits": {
+        "proposed_q_w6a8": lambda c: _qat(c, "quantized", wbits=6),
+        "proposed_q_w4a8": lambda c: _qat(c, "quantized", wbits=4),
+        "proposed_q_w8a6": lambda c: _qat(c, "quantized", abits=6),
+        "proposed_q_w8a8_ad4": lambda c: _qat(c, "quantized", adapter_bits=4),
+        "finetune_q_w6a8": lambda c: _qat(_no_cl(c, "finetune"), "quantized", wbits=6),
+        "finetune_q_w4a8": lambda c: _qat(_no_cl(c, "finetune"), "quantized", wbits=4),
+        "er_q_w4a8": lambda c: _qat(_baseline(c, replay_per_task=c["cl"].get("replay_per_task") or 500),
+                                    "quantized", wbits=4),
     },
     "order": {
         "order_rev_proposed": reorder(["jpeg", "deblur", "denoise", "sr"]),
