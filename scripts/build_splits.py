@@ -117,7 +117,7 @@ def main():
 
     # ---- everything else: link by name
     for name in ("BSD400", "WED", "CBSD68", "Kodak24", "McMaster", "LIVE1", "Classic5", "Urban100",
-                 "SIDD", "RealSR", "DRealSR", "HIDE", "RealBlur"):
+                 "SIDD", "RealSR", "DRealSR", "HIDE", "RealBlur", "RealSR_test", "DRealSR_test"):
         d = first(a.raw, name)
         if d and not os.path.lexists(os.path.join(out, name)):
             link_dir(d, os.path.join(out, name))

@@ -1,6 +1,8 @@
 # Free-GPU config (Kaggle T4 / P100, 4 CPU cores, 12 h sessions). Same model and data as
 # cl_adapters.yaml; run it with  experiments.py --scale 0.25  (see GUIDE.pdf, part B).
-# Differences: 4 data-loader workers, two routing modes evaluated per stage instead of three.
+# Differences: 4 data-loader workers, two routing modes evaluated per stage instead of three,
+# and real-world SR test sets (RealSR / DRealSR crops). Datasets that are not on disk are
+# removed by scripts/prune_config.py (kaggle/04_train.ipynb does this automatically).
 name: kaggle
 seed: 0
 workers: 4
@@ -122,6 +124,16 @@ eval:
     lq_dir: datasets/benchmark/Urban100/LR_bicubic/X4
     hq_dir: datasets/benchmark/Urban100/HR
     sr_scale: 4
+  - name: RealSR_x4
+    type: paired
+    lq_dir: datasets/RealSR_test/LR
+    hq_dir: datasets/RealSR_test/HR
+    sr_scale: 4
+  - name: DRealSR_x4
+    type: paired
+    lq_dir: datasets/DRealSR_test/LR
+    hq_dir: datasets/DRealSR_test/HR
+    sr_scale: 4
   denoise:
   - name: CBSD68_s25
     type: synthetic
@@ -133,6 +145,11 @@ eval:
     hq_dir: datasets/Kodak24
     params:
       sigma: 50
+  - name: McMaster_s25
+    type: synthetic
+    hq_dir: datasets/McMaster
+    params:
+      sigma: 25
   deblur:
   - name: GoPro_test
     type: paired
@@ -149,6 +166,11 @@ eval:
     hq_dir: datasets/LIVE1
     params:
       quality: 30
+  - name: Classic5_q10
+    type: synthetic
+    hq_dir: datasets/Classic5
+    params:
+      quality: 10
   compound:
   - name: DIV2Kval_blur_noise_jpeg
     type: synthetic
