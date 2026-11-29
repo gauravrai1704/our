@@ -65,9 +65,9 @@ def fig_rmatrix(a):
         print("rmatrix: no multi-stage runs found for", a.variants)
         return
     key = "R_int8" if a.int8 else "R"
-    fig, axes = plt.subplots(1, len(found), figsize=(2.3 * len(found) + 0.6, 2.4), squeeze=False)
+    fig, axes = plt.subplots(1, len(found), figsize=(2.3 * len(found) + 1.2, 2.4), squeeze=False)
     # colour = change w.r.t. the score right after the task was learned (dB): forgetting is red
-    for ax, (v, rs) in zip(axes[0], found):
+    for k, (ax, (v, rs)) in enumerate(zip(axes[0], found)):
         R = np.mean([np.asarray(r.get(key) or r["R"], float) for r in rs], 0)
         order = rs[0]["eval_tasks"]
         stages = [r_h["tasks"][0] for r_h in rs[0]["history"]]
@@ -82,7 +82,7 @@ def fig_rmatrix(a):
                     ax.text(j, i, f"{R[i, j]:.2f}", ha="center", va="center", fontsize=6.5,
                             color="white" if abs(D[i, j]) > 0.6 * a.vmax else "black")
         ax.set_xticks(range(len(order)), [TASK_LABEL.get(t, t) for t in order], rotation=30, ha="right")
-        ax.set_yticks(range(len(stages)), [f"after {TASK_LABEL.get(t, t)}" for t in stages])
+        ax.set_yticks(range(len(stages)), [f"after {TASK_LABEL.get(t, t)}" for t in stages] if k == 0 else [])
         ax.set_title(f"{v} (n={len(rs)})")
         ax.spines[:].set_visible(False)
     fig.colorbar(im, ax=axes[0].tolist(), shrink=0.8, label="Δ PSNR since learned (dB)")
@@ -94,7 +94,7 @@ BITS_SUFFIX = {32: "", 8: "_q_quantized", 6: "_q_w6a8", 4: "_q_w4a8"}
 
 
 def fig_bits(a):
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.2, 2.4))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.6, 2.4), gridspec_kw={"wspace": 0.45})
     any_data = False
     for k, m in enumerate(a.methods):
         xs, acc, accs, bwt, bwts = [], [], [], [], []
@@ -125,7 +125,7 @@ def fig_bits(a):
         ax.set_ylabel(yl)
         ax.grid(axis="y", lw=0.4, alpha=0.5)
     ax2.axhline(0, color="grey", lw=0.6)
-    ax1.legend(frameon=False)
+    ax1.legend(frameon=False, loc="lower left")
     save(fig, a.out, "bits")
 
 
