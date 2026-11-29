@@ -69,7 +69,7 @@ top = yc - bh / 2
 # input
 box(30, top, 115, bh, ["LQ image", "H×W×3", "(SR: bicubic-up)"])
 # conditioning path
-box(185, 128, 280, 64, ["Degradation encoder", "5 conv (stride 2) → mean+std pool → MLP"],
+box(185, 128, 280, 64, ["Degradation encoder", "[x, high-pass x] → 5 conv → pool → LN → MLP"],
     C["bluef"], C["blue"], title_color=C["blue"])
 arrow([(87, top), (87, 160), (183, 160)], C["blue"])
 box(505, 136, 160, 48, ["FDI embedding f", "f ∈ ℝ^256, once per image"], "white", C["blue"], title_color=C["blue"])
@@ -215,7 +215,7 @@ T(36, ry + 40, "filled after each stage", 10.5, color=C["violet"], anchor="start
 
 # evaluation row
 ey = ry + 62
-box(30, ey, 4 * sw_ + 3 * gap, 66, ["After every stage: evaluate ALL tasks (oracle + inferred routing)",
+box(30, ey, 4 * sw_ + 3 * gap, 66, ["After every stage: evaluate ALL tasks (oracle, task-head, prototype routing)",
                                      "R[i][j] PSNR matrix → ACC · BWT · FGT   |   held-out compound set (RQ4)   |   FDI linear probe (RQ2)"],
     C["box"], C["boxs"], size=13)
 box(qx, ey, 3 * qw + 2 * qg, 66, ["Report: FP32 vs PTQ vs QAT, per task",

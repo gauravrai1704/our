@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OUR Mid-term Progress Report</title>
+<style>
+  @page { size: A4; margin: 20mm 18mm 18mm 18mm; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Times New Roman", "Liberation Serif", "DejaVu Serif", Georgia, serif; font-size: 11pt; line-height: 1.42; color: #111; margin: 0; background: #fff; text-align: justify; }
+  .title { text-align: center; margin-bottom: 10pt; }
+  .title .kind { font-size: 11pt; letter-spacing: 0.5pt; text-transform: uppercase; color: #333; }
+  .title h1 { font-size: 16pt; margin: 6pt 0 8pt; line-height: 1.25; }
+  table.meta { margin: 0 auto 12pt; border-collapse: collapse; font-size: 10.5pt; }
+  table.meta td { padding: 1.5pt 8pt; text-align: left; border: none; }
+  table.meta td:first-child { font-weight: bold; text-align: right; }
+  h2 { font-size: 12.5pt; margin: 14pt 0 5pt; break-after: avoid; }
+  h3 { font-size: 11pt; margin: 10pt 0 4pt; font-style: italic; break-after: avoid; }
+  p { margin: 0 0 6pt; }
+  ul, ol { margin: 2pt 0 7pt; padding-left: 18pt; }
+  li { margin: 1.5pt 0; }
+  table.t { border-collapse: collapse; width: 100%; font-size: 9.6pt; margin: 4pt 0 9pt; break-inside: avoid; text-align: left; }
+  table.t th, table.t td { border: 0.6pt solid #888; padding: 2.5pt 5pt; vertical-align: top; }
+  table.t th { background: #eee; }
+  .abstract { border-top: 0.8pt solid #333; border-bottom: 0.8pt solid #333; padding: 6pt 2pt; margin: 6pt 0 10pt; }
+  figure { margin: 6pt 0 10pt; text-align: center; break-inside: avoid; }
+  figure img { width: 100%; }
+  figcaption { font-size: 9.5pt; text-align: justify; margin-top: 3pt; }
+  .note { font-size: 9.5pt; border-left: 2.5pt solid #888; padding: 2pt 7pt; background: #f5f5f5; margin: 6pt 0 9pt; }
+  .refs li { font-size: 9.6pt; margin: 2pt 0; }
+  code { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 9pt; }
+  .sig { margin-top: 26pt; display: flex; justify-content: space-between; font-size: 10.5pt; }
+  .sig div { width: 45%; border-top: 0.6pt solid #333; padding-top: 3pt; text-align: center; }
+</style>
+</head>
+<body>
+
+<div class="title">
+  <div class="kind">Opportunities for Undergraduate Research (OUR): Mid-term Progress Report</div>
+  <h1>Toward a Unified, Backbone-Free Image Restoration Framework via Continual Multi-Task Adaptation</h1>
+</div>
+<table class="meta">
+  <tr><td>Student</td><td>Gaurav Rai</td></tr>
+  <tr><td>Roll number</td><td>2410110133</td></tr>
+  <tr><td>Department</td><td>Computer Science and Engineering (Batch of 2028)</td></tr>
+  <tr><td>Advisor</td><td>Dr. Snehasis Mukherjee</td></tr>
+  <tr><td>Reporting period</td><td>Project start – 29 November 2026</td></tr>
+</table>
+
+<div class="abstract"><b>Summary.</b>
+The project extends our backbone-free, degradation-guided super-resolution model [1] to a single compact network that learns four
+restoration tasks (super-resolution, denoising, deblurring and JPEG-artifact removal) one after another, without forgetting
+earlier tasks, and that can be compressed to INT8 for edge devices. In the first half of the project I completed the
+literature study, the method design and a complete, tested implementation. The implementation covers the model, continual learning,
+task routing without a task label, quantization after every task, 18 baseline configurations and all evaluation and analysis tooling.
+A survey of very recent work changed the project's emphasis. One 2026 preprint already performs continual restoration
+with per-task adapters [8]. We found no prior work on <i>continual learning in a model that is already quantized for an edge device</i>,
+so this has become the central contribution. The experimental pipeline is verified end to end and the
+GPU plan is in place. Large-scale training starts in December 2026; no results on the real benchmarks exist yet. The target venue
+is ICCV 2027.</div>
+
+<h2>1. Objectives and research questions</h2>
+<p>The objectives and research questions are those of the approved proposal:</p>
+<ol>
+  <li><b>RQ1, continual adaptation:</b> can a backbone-free network learn a new restoration task without catastrophic forgetting, using
+  a small rehearsal buffer and lightweight per-task adapters instead of joint training?</li>
+  <li><b>RQ2, FDI as a task anchor:</b> does the degradation-difference (FDI) signal identify the degradation of an input well enough
+  to remove the need for a task label at inference?</li>
+  <li><b>RQ3, efficiency vs. quality:</b> can the continually updated model be compressed with quantization-aware training (QAT)
+  without destabilizing earlier tasks?</li>
+  <li><b>RQ4, generalization:</b> does sequential learning transfer to unseen compound degradations?</li>
+</ol>
+
+<h2>2. Work completed</h2>
+
+<h3>2.1 Literature study and positioning</h3>
+<p>I studied the works cited in the proposal: the generative restoration models FluxIR [2], DiffRes [3], VOSR [4], FRAMER [5]
+and DNF-SR [6], and EWC [7]. I also studied all-in-one restoration models (AirNet [9], PromptIR [10]) and recent continual-restoration
+work. The closest prior work is <b>Restoring Without Forgetting (RwF)</b> [8] (arXiv, August 2026). It keeps a pretrained restoration
+backbone frozen, adds one low-rank adapter per degradation, and selects the adapter by prototype matching on frozen early
+features. Its idea overlaps with RQ1 and RQ2, so the project is now positioned on what RwF does not address:</p>
+<ul>
+  <li><b>no large pretrained backbone:</b> our model has about 2.1 M parameters in total;</li>
+  <li><b>continual learning in an INT8 model:</b> the model is quantized once and deployed. Each new task then ships as a small INT8
+  adapter (≈ 68 KB per task, measured), and the deployed base never changes ("deploy once, learn forever");</li>
+  <li><b>a measured interaction between quantization and forgetting</b>, including a bit-width study.</li>
+</ul>
+<p>A search of recent work (November 2026) found papers on continual restoration with adapters, and separately on INT8 restoration
+for edge devices. We found none that combines the two. RwF is included as a baseline, both through its official code and through a
+reimplementation inside our framework, so the comparison is direct.</p>
+
+<h3>2.2 Method design and implementation</h3>
+<figure>
+  <img src="../architecture.png" alt="Model and pipeline diagram">
+  <figcaption><b>Figure 1.</b> (a) The network: a degradation encoder produces the FDI embedding <i>f</i>, which gates every
+  transformer block (SE gates) and modulates the decoder (AdaIN). Orange markers show where per-task LoRA adapters are attached.
+  (b) Continual training stage by stage, followed by INT8 quantization and edge deployment.</figcaption>
+</figure>
+<ul>
+  <li><b>Backbone (from [1], trained from scratch):</b> 8 SE-gated window-attention transformer blocks and an AdaIN-modulated
+  decoder, all four tasks at one resolution (SR inputs are bicubic-upsampled). Size: 1.93 M shared parameters + 63.5 K per task
+  adapter (2.12 M with four tasks); 5.3 GFLOPs for a 192×192 input and 134 GFLOPs at 720p.</li>
+  <li><b>FDI conditioning, upgraded as proposed:</b> the BLIP-2 Q-Former extractor of [1] is replaced by a frozen <b>DINOv2</b>
+  teacher [4]. A small student encoder is trained to predict the teacher's feature difference T(LQ) − T(HQ) from the degraded
+  input alone, so the teacher is needed only during training and adds nothing to the deployed model. BLIP-2 is kept as a baseline.</li>
+  <li><b>Proposed loss upgrades:</b> frequency-band (low/high) self-distillation between early and late blocks [5], and a dual-input
+  consistency term (clean input vs. lightly noised input) [6]. Both are adapted to a from-scratch regression model; ablations measure
+  each one.</li>
+  <li><b>Continual learning:</b> tasks arrive in the order SR → denoising → deblurring → JPEG. After task 1 the base is frozen, and
+  each new task adds low-rank (LoRA) adapters at the SE-gate and AdaIN injection points. A rehearsal buffer holds 500 patches per
+  task, and EWC [7] (or MAS) protects the shared degradation encoder.</li>
+  <li><b>Task-free inference (RQ2):</b> three routing modes are implemented: a learned task head, nearest-prototype routing in FDI
+  space (no learned parameters), and soft mixing of adapters for compound degradations (RQ4).</li>
+  <li><b>INT8 (RQ3):</b> per-channel symmetric weights and per-tensor activations; attention matmuls are also quantized.
+  Three settings are implemented:
+    <ul>
+      <li>quantize once at the end;</li>
+      <li>an INT8 snapshot after every task;</li>
+      <li>fully quantized continual learning, where the model is INT8 from task 1 on and new tasks are learned under quantization
+      with frozen activation ranges.</li>
+    </ul>
+  A bit-width sweep (8/6/4-bit) and ONNX export for TensorRT are also included.</li>
+</ul>
+
+<h3>2.3 Experimental framework</h3>
+<table class="t">
+  <tr><th style="width:24%">Component</th><th>Status</th></tr>
+  <tr><td>Datasets and splits</td><td>Training: DIV2K + Flickr2K, BSD400/WED, GoPro. A held-out <b>validation split</b> (100 Flickr2K images, 2 GoPro sequences) is used for all tuning.
+  Test sets: Set5, Set14, B100, Urban100, CBSD68, Kodak24, McMaster, GoPro test, LIVE1, Classic5, and the real-world RealSR/DRealSR sets.
+  An automatic check guards against train/test leakage.</td></tr>
+  <tr><td>Evaluation protocol</td><td>PSNR/SSIM on the Y channel for SR and JPEG, RGB for denoising and deblurring, plus LPIPS and optional no-reference
+  metrics. Forgetting is measured with the full task-by-stage score matrix: average accuracy (ACC), backward transfer (BWT) and forgetting (FGT).</td></tr>
+  <tr><td>Baselines (18 training configurations)</td><td>Per-task specialists, joint multi-task training, naive fine-tuning, experience replay, EWC, MAS,
+  LwF, adapters only, RwF-style (two task orders), and our model [1] reproduced with its proposal upgrades added one at a time.
+  External methods [2]–[6], [8]–[10] are scored with our protocol from their released outputs or published numbers.</td></tr>
+  <tr><td>Ablations and analysis</td><td>16 single-component ablations, task-order study, bit-width sweep, representation-drift analysis (CKA),
+  embedding probe (t-SNE, routing confusion), size/latency profiling. Paper tables (LaTeX) and figures are produced automatically.</td></tr>
+</table>
+
+<h3>2.4 Verification of the pipeline</h3>
+<p>Before using GPU time, the full pipeline was run end to end on a small synthetic dataset. This covered 30 training runs across all
+suites, two seeds each, quantization, ONNX export, analysis and figures. The aim was to find errors, not to produce results.
+The verification found and fixed several problems that would otherwise have spoiled the real experiments:</p>
+<ul>
+  <li>The original degradation encoder produced an almost constant embedding (its spread across inputs was about 10<sup>−4</sup>),
+  so task identification was at chance (25%). A redesign (high-pass input, variance-preserving initialization, normalized pooled
+  statistics) raised probe accuracy to 77% on the synthetic data. This finding is directly relevant to RQ2.</li>
+  <li>The task classifier always predicted the most recently learned task (a recency bias); class-balanced training fixed this.</li>
+  <li>Two crashes caused by mixing training patches of different sizes in the rehearsal buffer, which the full-size configuration would have hit.</li>
+  <li>Training can now stop and resume within a task stage, which free GPU platforms with 12-hour session limits require.</li>
+</ul>
+<p>The INT8 model exported to ONNX matches the PyTorch model (maximum absolute difference ≈ 4×10<sup>−7</sup>), with 99.9% of weights in INT8.</p>
+<p class="note">All numbers in this section come from verification on synthetic data. They show the pipeline works; they are not research
+results and will not be reported as such.</p>
+
+<h3>2.5 Compute plan</h3>
+<p>The full study needs about 700 GPU-hours. It will run on Kaggle's free GPU tier (about 30 GPU-hours per week, 12-hour sessions)
+using a quarter-length training schedule that is identical for every method, so comparisons stay fair. Key methods get three seeds.
+The data preparation and training workflow is packaged as ready-to-run notebooks. Lab, HPC or IndiaAI compute would let the main method
+also be trained on the full schedule, and I would appreciate the department's help in accessing it.</p>
+
+<h2>3. Changes from the proposal</h2>
+<table class="t">
+  <tr><th style="width:30%">Change</th><th>Reason</th></tr>
+  <tr><td>Main contribution sharpened to continual learning <i>in a quantized model</i> (deploy once, ship INT8 adapters)</td>
+  <td>Closest prior work [8] already performs continual restoration with adapters; quantized continual restoration appears open. RQ1–RQ4 are unchanged.</td></tr>
+  <tr><td>QAT after every task and a bit-width study added</td><td>Answers RQ3 directly and gives a measurable finding (forgetting vs. precision).</td></tr>
+  <tr><td>RwF and all-in-one models added as baselines; MAS and LwF added</td><td>Fair comparison with the closest and strongest related methods.</td></tr>
+  <tr><td>Quarter-length training schedule on free GPUs</td><td>Compute availability; all methods share the same budget. The full schedule is planned for the main method if extra compute is found.</td></tr>
+</table>
+
+<h2>4. Remaining work and timeline</h2>
+<table class="t">
+  <tr><th style="width:20%">Period</th><th>Work</th><th style="width:28%">Checkpoint</th></tr>
+  <tr><td>1–6 Dec 2026</td><td>Dataset preparation, pilot run on the validation split, GPU speed measurement</td><td>Go / no-go 1: the method learns, and routing accuracy is above 80%</td></tr>
+  <tr><td>Dec 2026</td><td>Hyperparameter search on the validation split; main comparison (seed 0); INT8 suites</td><td>Go / no-go 2: clearly less forgetting than fine-tuning and replay</td></tr>
+  <tr><td>Late Dec – mid-Jan 2027</td><td>Bit-width sweep, extra seeds, proposal ladder, ablations, RwF official code, external methods</td><td>All result tables complete</td></tr>
+  <tr><td>Jan 2027</td><td>Drift and probe analysis, figures, edge-device latency (TensorRT INT8)</td><td>Draft to advisor by end of January</td></tr>
+  <tr><td>Feb – early Mar 2027</td><td>Writing, internal review, code release</td><td>Submission to ICCV 2027 (deadline expected early March 2027; to be confirmed)</td></tr>
+</table>
+
+<h2>5. Risks and mitigation</h2>
+<ul>
+  <li><b>Compute:</b> free-tier quota may be lower than estimated. Mitigation: priority order (main comparison → INT8 → bit-width → extra seeds → ablations), automatic resume, and a request for lab or HPC time.</li>
+  <li><b>The method does not beat strong baselines:</b> the go/no-go checkpoints catch this early. The quantization–forgetting analysis is a publishable contribution either way.</li>
+  <li><b>Novelty overlap with concurrent work:</b> literature monitoring continues, and RwF is compared directly.</li>
+  <li><b>Synthetic-only evaluation:</b> real-world test sets (RealSR, DRealSR) are included in the plan.</li>
+</ul>
+
+<h2>6. Deliverables to date</h2>
+<ul>
+  <li>Complete, tested code base (private repository; to be released with the paper), with a run guide and Kaggle notebooks.</li>
+  <li>Architecture and pipeline design (Figure 1) and a written experimental protocol.</li>
+  <li>Literature positioning against the closest prior and concurrent work.</li>
+</ul>
+
+<h2>References</h2>
+<ol class="refs">
+  <li>A Lightweight Quantization-Aware Degradation-Guided Image Super-Resolution Framework. Submitted to ICVGIP 2026 (under review).</li>
+  <li>J. Deng et al. Acquire and then Adapt: Squeezing out Text-to-Image Model for Image Restoration (FluxIR). CVPR 2025.</li>
+  <li>C. Wang et al. Adapting Text-to-Image Generation with Feature Difference Instruction for Generic Image Restoration (DiffRes). CVPR 2025.</li>
+  <li>R. Wu et al. VOSR: A Vision-Only Generative Model for Image Super-Resolution. CVPR 2026.</li>
+  <li>S. Choi et al. FRAMER: Frequency-Aligned Self-Distillation with Adaptive Modulation Leveraging Diffusion Priors for Real-World Image Super-Resolution. CVPR 2026.</li>
+  <li>S. Han et al. DNF-SR: Dual-Input and Negative-Aware Feature Fine-Tuning for Real-World Image Super-Resolution. CVPR 2026.</li>
+  <li>J. Kirkpatrick et al. Overcoming Catastrophic Forgetting in Neural Networks. PNAS 2017.</li>
+  <li>A. Ashrafee and B. Krawczyk. Restoring Without Forgetting: Continual Learning Across Image Degradations. arXiv:2608.23799, 2026.</li>
+  <li>B. Li et al. All-In-One Image Restoration for Unknown Corruption (AirNet). CVPR 2022.</li>
+  <li>V. Potlapalli et al. PromptIR: Prompting for All-in-One Blind Image Restoration. NeurIPS 2023.</li>
+</ol>
+
+<div class="sig">
+  <div>Gaurav Rai (student)</div>
+  <div>Dr. Snehasis Mukherjee (advisor)</div>
+</div>
+</body>
+</html>
