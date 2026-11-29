@@ -21,7 +21,7 @@ GPUS=${GPUS:-$(python -c "import torch; print(max(1, torch.cuda.device_count()))
 
 echo "== deps"
 pip install -q -r requirements.txt 2>&1 | grep -v -i "warning\|already satisfied" || true
-python -c "import torch; assert torch.cuda.is_available(), 'turn on a GPU accelerator'; print(torch.cuda.get_device_name(0), 'x', torch.cuda.device_count())"
+python -c "import os, torch; assert torch.cuda.is_available() or os.environ.get('ALLOW_CPU'), 'turn on a GPU accelerator'; print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU (ALLOW_CPU test mode)', 'x', torch.cuda.device_count())"
 
 echo "== datasets"
 if [ ! -d datasets/DF2K ]; then

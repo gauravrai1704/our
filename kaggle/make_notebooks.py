@@ -130,7 +130,8 @@ os.remove(zip_path)
 '''),
     ("code", r'''
 # find the extracted root (folder with train/ and test/) and name it GOPRO_Large
-roots = [os.path.dirname(os.path.dirname(p)) for p in glob.glob(f"{OUT}/**/train/*/blur", recursive=True)]
+# .../<root>/train/<sequence>/blur  ->  <root>
+roots = [os.path.dirname(os.path.dirname(os.path.dirname(p))) for p in glob.glob(f"{OUT}/**/train/*/blur", recursive=True)]
 assert roots, "no train/<sequence>/blur folders found; check what the zip contained:  !ls -R /kaggle/working | head"
 root = sorted(set(roots), key=len)[0]
 if os.path.basename(root) != "GOPRO_Large":
