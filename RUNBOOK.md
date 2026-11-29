@@ -60,7 +60,7 @@ bash scripts/download_data.sh     # DIV2K, Flickr2K, SR benchmarks (Set5/Set14/B
 | Dataset | Used for | Where |
 |---|---|---|
 | GoPro_Large | deblur train / val / test | https://seungjunnah.github.io/Datasets/gopro (Google Drive; `pip install gdown`, `gdown <file id>`) → unzip to `datasets/raw/GOPRO_Large/{train,test}/<seq>/{blur,sharp}` |
-| BSD400, WED, CBSD68, McMaster | denoise train / test | Restormer's script: `git clone https://github.com/swz30/Restormer ../Restormer && cd ../Restormer/Denoising && python download_data.py --help` (Gaussian-noise train + test sets), then copy the folders to `datasets/raw/BSD400`, `WED`, `CBSD68`, `McMaster` |
+| BSD400, WED, CBSD68, McMaster | denoise train / test | Restormer's Denoising README (download instructions for its Gaussian train / test sets); the mmagic "Preparing Denoising Dataset" page links all Gaussian test sets. Copy the folders to `datasets/raw/BSD400`, `WED`, `CBSD68`, `McMaster` |
 | LIVE1, Classic5 | JPEG test | test-set folders of the FBCNN / SwinIR repos → `datasets/raw/LIVE1`, `datasets/raw/Classic5` |
 | Manga109 (optional) | SR test | request access at manga109.org; downscale with **MATLAB** `imresize` (not PIL) to make LR_bicubic/X4 |
 | RealSR, DRealSR | real-world SR test (for the comparison with [2]–[6]) | https://github.com/csjcai/RealSR, the DRealSR repo by Wei et al. |

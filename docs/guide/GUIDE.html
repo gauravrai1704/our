@@ -215,11 +215,11 @@ copy whose image counts match this table; <code>check_data.py</code> prints the 
 <tr><td>DIV2K valid HR</td><td>100</td><td>test (compound) + probe</td><td>RQ4, RQ2</td><td>same</td></tr>
 <tr><td>Flickr2K HR</td><td>2650</td><td>train (2550) + <b>val</b> (100)</td><td>SR, denoise, JPEG</td><td>cv.snu.ac.kr/research/EDSR/Flickr2K.tar</td></tr>
 <tr><td>Set5 / Set14 / B100 / Urban100</td><td>5 / 14 / 100 / 100</td><td>test</td><td>SR ×4 (official LR_bicubic)</td><td>cv.snu.ac.kr/research/EDSR/benchmark.tar</td></tr>
-<tr><td>GoPro_Large</td><td>2103 train / 1111 test pairs</td><td>train, <b>val</b> (2 sequences), test</td><td>deblur</td><td>seungjunnah.github.io/Datasets/gopro</td></tr>
-<tr><td>BSD400, WED</td><td>400, 4744</td><td>train</td><td>denoise, JPEG</td><td>Restormer repo: <code>Denoising/download_data.py</code></td></tr>
-<tr><td>CBSD68, Kodak24, McMaster</td><td>68, 24, 18</td><td>test</td><td>denoise σ = 15 / 25 / 50</td><td>same; Kodak: r0k.us/graphics/kodak</td></tr>
-<tr><td>LIVE1, Classic5</td><td>29, 5</td><td>test</td><td>JPEG q = 10 / 20 / 30 / 40</td><td>test-set folders of the FBCNN / SwinIR repos</td></tr>
-<tr><td>RealSR / DRealSR</td><td>see the papers</td><td>test</td><td>real-world SR (for the comparison with [2]–[6])</td><td>github.com/csjcai/RealSR, the DRealSR repo</td></tr>
+<tr><td>GoPro_Large</td><td>2103 train / 1111 test pairs</td><td>train, <b>val</b> (2 sequences), test</td><td>deblur</td><td>seungjunnah.github.io/Datasets/gopro (Google Drive or Hugging Face links; GOPRO_Large.zip ≈ 8.9 GB; take <i>GOPRO_Large</i>, not <i>_all</i>)</td></tr>
+<tr><td>BSD400, WED</td><td>400, 4744</td><td>train</td><td>denoise, JPEG</td><td>Restormer repo, Denoising README (its download instructions); WED: the Waterloo Exploration Database site</td></tr>
+<tr><td>CBSD68, Kodak24, McMaster</td><td>68, 24, 18</td><td>test</td><td>denoise σ = 15 / 25 / 50</td><td>mmagic "Preparing Denoising Dataset" page (one link for all Gaussian test sets); Kodak: r0k.us/graphics/kodak</td></tr>
+<tr><td>LIVE1 (colour), Classic5</td><td>29, 5</td><td>test</td><td>JPEG q = 10 / 20 / 30 / 40</td><td><code>testsets/</code> folders of github.com/jiaxi-jiang/FBCNN (LIVE1_color, Classic5) or the SwinIR repo</td></tr>
+<tr><td>RealSR (V3) / DRealSR</td><td>see the papers</td><td>test</td><td>real-world SR (for the comparison with [2]–[6])</td><td>github.com/csjcai/RealSR; or the ready-made test crops in the Hugging Face dataset <i>Iceclear/StableSR-TestSets</i>, which the generative SR papers also use</td></tr>
 <tr><td>SIDD, RealBlur (optional)</td><td>see the papers</td><td>test</td><td>real noise / real blur</td><td>official project pages</td></tr>
 </table>
 <div class="box"><b class="t">Rules that reviewers check</b>
