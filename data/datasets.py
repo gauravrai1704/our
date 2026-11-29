@@ -165,12 +165,17 @@ class ReplayBuffer:
         return sorted(self.store)
 
     def sample(self, n, exclude=()):
+        """n random stored patches as a LIST of batches, one per patch size (tasks can use
+        different training patch sizes, e.g. deblur 256 vs 192, so they cannot be stacked)."""
         pool = [(t, x) for t in self.store if t not in exclude for x in self.store[t]]
         if not pool:
-            return None
+            return []
         pick = random.sample(pool, min(n, len(pool)))
-        return {"lq": torch.stack([p[1][0] for p in pick]), "hq": torch.stack([p[1][1] for p in pick]),
-                "task": torch.tensor([p[0] for p in pick])}
+        groups = {}
+        for t, (l, h) in pick:
+            groups.setdefault(tuple(l.shape), []).append((t, l, h))
+        return [{"lq": torch.stack([g[1] for g in items]), "hq": torch.stack([g[2] for g in items]),
+                 "task": torch.tensor([g[0] for g in items])} for items in groups.values()]
 
     def state_dict(self):
         """Compact: HQ as uint8 (it comes from 8-bit images, so this is exact), LQ as float16

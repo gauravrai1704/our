@@ -362,7 +362,7 @@ def main():
                 sys.exit(3)
             batches = [next(loader)]
             if n_rep:
-                batches.append(replay.sample(n_rep))
+                batches.extend(replay.sample(n_rep))  # one batch per patch size
             for g in opt.param_groups:
                 g["lr"] = lr_at(it, st["iters"], st["lr"], st.get("warmup", 1000))
             if fresh_obs and it == min(qc["observer_warmup"], st["iters"] - 1):
