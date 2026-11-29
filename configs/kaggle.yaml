@@ -1,0 +1,192 @@
+# Free-GPU config (Kaggle T4 / P100, 4 CPU cores, 12 h sessions). Same model and data as
+# cl_adapters.yaml; run it with  experiments.py --scale 0.25  (see GUIDE.pdf, part B).
+# Differences: 4 data-loader workers, two routing modes evaluated per stage instead of three.
+name: kaggle
+seed: 0
+workers: 4
+amp: true
+ema: 0.999
+weight_decay: 0.0001
+eval_tile: 256
+teacher: dinov2_vits14
+model:
+  dim: 96
+  depth: 8
+  heads: 4
+  ws: 8
+  d_fdi: 256
+  enc_width: 64
+  se_rank: 32
+  lora_rank: 8
+  lora_backbone: false
+loss:
+  fdi: 0.1
+  freq: 0.05
+  task: 0.05
+  dual: 0.1
+  dual_sigma: 2.0
+cl:
+  mode: adapters
+  replay_per_task: 500
+  replay_ratio: 0.25
+  ewc_lambda: 100.0
+  ewc_batches: 50
+  shared_trainable:
+  - degr.*
+  - task_head.*
+  - fdi_head.*
+stages:
+- task: sr
+  iters: 200000
+  lr: 0.0002
+  batch: 8
+  patch: 192
+  warmup: 2000
+  train:
+  - type: synthetic
+    hq_dir: datasets/DF2K/HR
+    repeat: 20
+- task: denoise
+  iters: 60000
+  lr: 0.0001
+  batch: 8
+  patch: 192
+  warmup: 1000
+  train:
+  - type: synthetic
+    hq_dir: datasets/DF2K/HR
+    repeat: 10
+  - type: synthetic
+    hq_dir: datasets/BSD400
+    repeat: 10
+  - type: synthetic
+    hq_dir: datasets/WED
+    repeat: 1
+- task: deblur
+  iters: 60000
+  lr: 0.0001
+  batch: 8
+  patch: 256
+  warmup: 1000
+  train:
+  - type: paired
+    lq_dir: datasets/GoPro/train/blur
+    hq_dir: datasets/GoPro/train/sharp
+    repeat: 5
+- task: jpeg
+  iters: 60000
+  lr: 0.0001
+  batch: 8
+  patch: 192
+  warmup: 1000
+  train:
+  - type: synthetic
+    hq_dir: datasets/DF2K/HR
+    repeat: 10
+  - type: synthetic
+    hq_dir: datasets/BSD400
+    repeat: 10
+val:
+  sr:
+  - name: val_x4
+    type: synthetic
+    hq_dir: datasets/val/HR
+    params:
+      scale: 4
+  denoise:
+  - name: val_s25
+    type: synthetic
+    hq_dir: datasets/val/HR
+    params:
+      sigma: 25
+  deblur:
+  - name: GoPro_val
+    type: paired
+    lq_dir: datasets/GoPro/val/blur
+    hq_dir: datasets/GoPro/val/sharp
+  jpeg:
+  - name: val_q20
+    type: synthetic
+    hq_dir: datasets/val/HR
+    params:
+      quality: 20
+eval:
+  sr:
+  - name: Set5_x4
+    type: paired
+    lq_dir: datasets/benchmark/Set5/LR_bicubic/X4
+    hq_dir: datasets/benchmark/Set5/HR
+    sr_scale: 4
+  - name: Urban100_x4
+    type: paired
+    lq_dir: datasets/benchmark/Urban100/LR_bicubic/X4
+    hq_dir: datasets/benchmark/Urban100/HR
+    sr_scale: 4
+  denoise:
+  - name: CBSD68_s25
+    type: synthetic
+    hq_dir: datasets/CBSD68
+    params:
+      sigma: 25
+  - name: Kodak24_s50
+    type: synthetic
+    hq_dir: datasets/Kodak24
+    params:
+      sigma: 50
+  deblur:
+  - name: GoPro_test
+    type: paired
+    lq_dir: datasets/GoPro/test/blur
+    hq_dir: datasets/GoPro/test/sharp
+  jpeg:
+  - name: LIVE1_q10
+    type: synthetic
+    hq_dir: datasets/LIVE1
+    params:
+      quality: 10
+  - name: LIVE1_q30
+    type: synthetic
+    hq_dir: datasets/LIVE1
+    params:
+      quality: 30
+  compound:
+  - name: DIV2Kval_blur_noise_jpeg
+    type: synthetic
+    hq_dir: datasets/DIV2K/valid_HR
+    params:
+      chain:
+      - - deblur
+        - sigma: 1.5
+      - - denoise
+        - sigma: 15
+      - - jpeg
+        - quality: 30
+  - name: DIV2Kval_down_noise
+    type: synthetic
+    hq_dir: datasets/DIV2K/valid_HR
+    params:
+      chain:
+      - - sr
+        - scale: 2
+      - - denoise
+        - sigma: 25
+qat:
+  continual: none
+  stage_iters: 1000
+  per_task: 500
+  calib_batches: 16
+  batch: 16
+  iters: 5000
+  lr: 5.0e-06
+  observer_warmup: 500
+  kd: 1.0
+  train: all
+  keep_fp:
+  - shallow.0
+  - out
+  quant_attn: true
+  export_size: 256
+  log_every: 250
+eval_routings:
+- inferred
+- ncm

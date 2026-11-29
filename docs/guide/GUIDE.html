@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OUR Project Run Guide</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  :root { --ink:#1b1f24; --muted:#59636e; --rule:#d0d7de; --accent:#0b5cad; --warn:#9a3412; --ok:#166534; --code:#f4f6f8; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Inter", "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); font-size: 10pt; line-height: 1.45; margin: 0; background: #fff; }
+  h1 { font-size: 22pt; margin: 0 0 4pt; letter-spacing: -0.3pt; }
+  h2 { font-size: 14pt; margin: 18pt 0 6pt; padding-top: 4pt; border-top: 1.5pt solid var(--accent); color: var(--accent); break-after: avoid; }
+  h3 { font-size: 11pt; margin: 12pt 0 4pt; break-after: avoid; }
+  p { margin: 4pt 0 6pt; }
+  ul, ol { margin: 3pt 0 6pt; padding-left: 16pt; }
+  li { margin: 1.5pt 0; }
+  code { font-family: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace; font-size: 8.6pt; background: var(--code); padding: 0 2pt; border-radius: 2pt; }
+  pre { font-family: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace; font-size: 8.2pt; line-height: 1.35; background: var(--code); border: 0.6pt solid var(--rule); border-radius: 3pt; padding: 6pt 8pt; white-space: pre-wrap; word-break: break-word; margin: 4pt 0 8pt; break-inside: avoid; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 8pt; font-size: 9pt; break-inside: avoid; }
+  th, td { border: 0.6pt solid var(--rule); padding: 3pt 5pt; text-align: left; vertical-align: top; }
+  th { background: #eef2f6; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 10.5pt; margin-bottom: 10pt; }
+  .box { border: 0.8pt solid var(--rule); border-left: 3pt solid var(--accent); border-radius: 3pt; padding: 6pt 9pt; margin: 6pt 0 10pt; break-inside: avoid; background: #f8fafc; }
+  .warn { border-left-color: var(--warn); background: #fff7ed; }
+  .ok { border-left-color: var(--ok); background: #f0fdf4; }
+  .box b.t { display: block; margin-bottom: 2pt; }
+  .toc { columns: 2; column-gap: 18pt; font-size: 9.5pt; }
+  .toc li { break-inside: avoid; }
+  .page-break { break-before: page; }
+  .check li { list-style: "☐  "; }
+  .small { font-size: 8.5pt; color: var(--muted); }
+  .tag { display: inline-block; font-size: 7.5pt; font-weight: 600; padding: 0 4pt; border-radius: 2pt; background: #e0ecfa; color: var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>OUR Project: Complete Run Guide</h1>
+<div class="sub">From datasets to full results, for <i>Toward a Unified, Backbone-Free Image Restoration Framework via Continual Multi-Task Adaptation</i>.<br>
+Code: <code>github.com/gauravrai1704/our</code>, branch <code>claude/compassionate-hawking-bj55nv</code>. Written 29 Nov 2026.</div>
+
+<div class="box"><b class="t">The plan in one paragraph</b>
+Train everything between <b>1 Dec and 31 Dec 2026</b>. Do the analysis and figures in January and write in February.
+Submit to <b>ICCV 2027</b>; its deadline is estimated at about 8 March 2027 (the official call is not out yet, so check iccv.thecvf.com).
+The paper's claim is <b>"deploy once, learn forever"</b>: an INT8 restoration model ships once, each new
+task ships as a few-KB INT8 adapter, and the input chooses the adapter itself.
+Every experiment below exists to support or test that claim.</div>
+
+<h3>Contents</h3>
+<ol class="toc">
+  <li>Choose your GPU</li>
+  <li>How the experiments are organised</li>
+  <li>Part A: on a lab / HPC GPU machine</li>
+  <li>Part B: free GPUs on Kaggle (session by session)</li>
+  <li>Datasets: what you need, with file counts</li>
+  <li>Go / no-go checkpoints</li>
+  <li>Testing a trained model</li>
+  <li>Other methods (RwF, PromptIR, VOSR, ...)</li>
+  <li>Analysis, figures and paper tables</li>
+  <li>Edge device measurement</li>
+  <li>Finish-line checklist</li>
+  <li>Troubleshooting, and what to send me</li>
+</ol>
+
+<h2>1. Choose your GPU</h2>
+<table>
+<tr><th>Option</th><th>Cost</th><th>What you get (check each site; terms change)</th><th>Use it for</th></tr>
+<tr><td><b>Lab / institute HPC GPU</b></td><td>free to you</td><td>Usually the fastest option, with no session limit</td><td>Everything (Part A). Ask your advisor first.</td></tr>
+<tr><td><b>Kaggle Notebooks</b> <span class="tag">recommended free option</span></td><td>free</td><td>About 30 GPU-hours per week (the exact quota is shown in your account), sessions of at most 12 h, T4 ×2 or P100, 4 CPUs. Needs phone verification to enable GPU and internet.</td><td>The free plan (Part B)</td></tr>
+<tr><td><b>IndiaAI Compute Portal</b> (compute.indiaai.gov.in)</td><td>subsidised, reported ≈ ₹65–67 per GPU-hour</td><td>Open to students and researchers; you log in with DigiLocker / Parichay / ePramaan. In practice few student projects have been approved so far.</td><td>Finishing on time if Kaggle quota runs out. Apply early.</td></tr>
+<tr><td>Google Colab (free)</td><td>free</td><td>Usually a T4. No published quota, sessions of at most 12 h, and idle sessions disconnect.</td><td>Backup only: quick tests and figures</td></tr>
+<tr><td>Lightning AI (free tier)</td><td>free credits</td><td>A small credit grant, roughly 15–30 credits (≈ $1 each); the terms changed in 2026</td><td>The smoke test and time estimate only</td></tr>
+</table>
+
+<div class="box warn"><b class="t">Budget reality</b>
+The <b>full study</b> (all suites, 3 seeds, full schedules) is about <b>700–750 GPU-hours</b> on an RTX A4000-class GPU, which no free tier covers.
+The <b>free plan</b> in Part B trains every method on a <b>¼ schedule</b> (<code>--scale 0.25</code>), with 3 seeds only for the key methods. That is about <b>150 T4-hours, or roughly 14 Kaggle sessions</b>, which takes into early January on Kaggle alone.
+Every method gets the same schedule, so all comparisons stay fair. Absolute PSNR will be about 0.2–0.5 dB below a full schedule.
+To finish by 31 Dec, or to add a full-schedule run of the main method (strongly recommended for an A* paper), add lab GPU time or IndiaAI hours.
+Measure your real speed in session 1 (<code>scripts/estimate_gpu_time.py</code>); all numbers in this guide are estimates.</div>
+
+<h2>2. How the experiments are organised</h2>
+<p>One command, <code>experiments.py</code>, builds and runs every variant from one base config. Each run writes
+<code>runs/&lt;variant&gt;_s&lt;seed&gt;/</code>. Running the same command again <b>skips finished runs and resumes unfinished ones</b>, from the last
+finished task or from the last 30-minute checkpoint inside a task. <code>aggregate.py</code> turns all runs into tables and
+<code>figures.py</code> turns them into figures.</p>
+<table>
+<tr><th>Suite</th><th>Runs</th><th>Answers</th></tr>
+<tr><td><code>main</code></td><td>specialists ×4, joint, finetune, ER, EWC, MAS, LwF, adapters-only, <b>RwF-style ×2</b>, <b>proposed</b></td><td>RQ1: does it learn new tasks without forgetting? How does it compare with standard continual learning and with RwF?</td></tr>
+<tr><td><code>quant</code></td><td>proposed / ER / finetune, fully INT8 from task 1 on; proposed with an INT8 snapshot after every task</td><td>RQ3: the headline "deploy once" result</td></tr>
+<tr><td><code>bits</code></td><td>W6A8, W4A8, W8A6 and 4-bit adapters, for proposed / finetune / ER</td><td>Finding 2: how does forgetting change with bit-width?</td></tr>
+<tr><td><code>proposal</code></td><td>your ICVGIP model [1] reproduced, then + continual learning, + DINOv2, + frequency loss (+ dual input = proposed)</td><td>What each upgrade in the proposal adds</td></tr>
+<tr><td><code>ablation</code></td><td>one component changed at a time (replay size, EWC λ, LoRA rank, encoder, losses, ...)</td><td>Design choices; also the hyperparameter search on the val split</td></tr>
+<tr><td><code>order</code></td><td>reversed and shuffled task orders</td><td>Does the result depend on the order of tasks?</td></tr>
+</table>
+<p><b>Three splits.</b> <i>Train</i>: DIV2K + Flickr2K (minus 100 images), BSD400, WED, GoPro train (minus 2 sequences).
+<i>Val</i>: the 100 held-out Flickr2K images and the 2 held-out GoPro sequences, used for <b>every</b> tuning decision (<code>--eval_on val</code>).
+<i>Test</i>: the standard benchmarks, used only for the final numbers. Never tune on test numbers.</p>
+
+<div class="page-break"></div>
+<h2>3. Part A: on a lab / HPC GPU machine</h2>
+<p>The repo file <code>RUNBOOK.md</code> has the long version of this part. These are the steps in order.</p>
+<h3>A1. Code and environment</h3>
+<pre><code>git clone https://github.com/gauravrai1704/our.git
+cd our &amp;&amp; git checkout claude/compassionate-hawking-bj55nv
+tmux new -s our                                   # keeps jobs alive if SSH drops (Ctrl-b d to detach)
+nvidia-smi                                        # note the CUDA version
+conda create -n our python=3.11 -y &amp;&amp; conda activate our
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124   # match nvidia-smi
+pip install -r requirements.txt
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"</code></pre>
+<p class="small">The repo is private: log in first with an SSH key, <code>gh auth login</code>, or a GitHub personal access token.</p>
+
+<h3>A2. Datasets (details and file counts in section 5)</h3>
+<pre><code>bash scripts/download_data.sh                      # DIV2K, Flickr2K, SR benchmarks, Kodak24
+# put the manual ones in datasets/raw/ : GOPRO_Large, BSD400, WED, CBSD68, McMaster, LIVE1, Classic5, (RealSR, ...)
+python scripts/build_splits.py --raw datasets/raw --out datasets
+python scripts/check_data.py --config configs/cl_adapters.yaml     # must end with ALL GOOD</code></pre>
+
+<h3>A3. Weights, sanity checks, speed</h3>
+<pre><code>python -c "import torch; torch.hub.load('facebookresearch/dinov2', 'dinov2_vits14')"
+python -c "from transformers import Blip2VisionModelWithProjection as M; M.from_pretrained('Salesforce/blip2-itm-vit-g')"
+python -c "import lpips; lpips.LPIPS(net='alex')"
+python scripts/make_toy_data.py --out toy_data &amp;&amp; python train.py --config configs/smoke.yaml
+python scripts/estimate_gpu_time.py --base configs/cl_adapters.yaml --suite all --seeds 0 1 2</code></pre>
+
+<h3>A4. Pilot, hyperparameter search, then freeze the config</h3>
+<pre><code>python experiments.py --base configs/cl_adapters.yaml --suite main --only proposed finetune \
+    --seeds 0 --scale 0.05 --eval_on val --run
+python experiments.py --base configs/cl_adapters.yaml --suite ablation \
+    --only abl_ewc10 abl_ewc1000 abl_no_ewc abl_replay100 abl_replay1000 abl_rank4 abl_rank16 \
+    --seeds 0 --scale 0.25 --eval_on val --run
+python aggregate.py --val --out runs/val_tables     # pick the best values, put them in configs/cl_adapters.yaml, commit</code></pre>
+
+<h3>A5. Final runs (in priority order). With 2 GPUs, add <code>--shard 0/2</code> / <code>--shard 1/2</code> with <code>CUDA_VISIBLE_DEVICES</code></h3>
+<pre><code>python experiments.py --base configs/cl_adapters.yaml --suite main     --seeds 0 1 2 --run --qat
+python experiments.py --base configs/cl_adapters.yaml --suite quant    --seeds 0 1 2 --run
+python experiments.py --base configs/cl_adapters.yaml --suite bits     --seeds 0 1 2 --run
+python experiments.py --base configs/cl_adapters.yaml --suite proposal --seeds 0 1 2 --run
+python experiments.py --base configs/cl_adapters.yaml --suite ablation --seeds 0 --scale 0.5 --run
+python experiments.py --base configs/cl_adapters.yaml --suite order    --seeds 0 --run</code></pre>
+<p>On SLURM, put one of these lines in an sbatch script (template in RUNBOOK.md §7c) and add <code>--max_hours</code> just under the
+job's time limit. When a job ends, resubmit it; it continues where it stopped.</p>
+
+<div class="page-break"></div>
+<h2>4. Part B: free GPUs on Kaggle, session by session</h2>
+<h3>B1. One-time setup</h3>
+<ol>
+  <li>Create a Kaggle account and <b>verify your phone number</b> (Settings). Without it there is no GPU and no internet.</li>
+  <li>On GitHub, create a <b>fine-grained personal access token</b> with read access to <code>gauravrai1704/our</code>.
+      In Kaggle, open a new notebook, then <i>Add-ons → Secrets</i>: add it as <code>GITHUB_TOKEN</code>.</li>
+  <li>Notebook settings: <i>Accelerator</i> = <b>GPU T4 ×2</b> (two runs in parallel) or P100; <i>Internet</i> = on; <i>Persistence</i> = files.</li>
+  <li>Add the datasets as inputs (<i>Add Input</i>); see section 5. Their files appear under <code>/kaggle/input/</code>.</li>
+</ol>
+
+<h3>B2. The notebook (same cells every session)</h3>
+<pre><code># cell 1: token
+import os
+from kaggle_secrets import UserSecretsClient
+os.environ["GITHUB_TOKEN"] = UserSecretsClient().get_secret("GITHUB_TOKEN")</code></pre>
+<pre><code># cell 2: code
+!rm -rf /kaggle/working/our
+!git clone -q -b claude/compassionate-hawking-bj55nv https://$GITHUB_TOKEN@github.com/gauravrai1704/our.git /kaggle/working/our</code></pre>
+<pre><code># cell 3: dataset layout (first session: check the paths with  !ls /kaggle/input/*  and adjust)
+!cd /kaggle/working/our &amp;&amp; python scripts/build_splits.py --raw /kaggle/input --out datasets \
+    --div2k_train /kaggle/input/&lt;div2k&gt;/DIV2K_train_HR --div2k_valid /kaggle/input/&lt;div2k&gt;/DIV2K_valid_HR \
+    --flickr2k /kaggle/input/&lt;flickr2k&gt;/Flickr2K_HR  --gopro /kaggle/input/&lt;gopro&gt;/GOPRO_Large \
+    --benchmark /kaggle/input/&lt;sr-benchmark&gt;/benchmark \
+    --link BSD400=/kaggle/input/&lt;...&gt;/BSD400 WED=/kaggle/input/&lt;...&gt;/WED CBSD68=/kaggle/input/&lt;...&gt;/CBSD68 \
+           Kodak24=/kaggle/input/&lt;...&gt;/Kodak24 LIVE1=/kaggle/input/&lt;...&gt;/LIVE1
+!cd /kaggle/working/our &amp;&amp; python scripts/check_data.py --config configs/kaggle.yaml</code></pre>
+<pre><code># cell 4: train for this session (change only the arguments; see the session plan below)
+!cd /kaggle/working/our &amp;&amp; PREV_RUNS=/kaggle/input/&lt;previous-output&gt;/our/runs MAX_HOURS=10.5 \
+    bash scripts/kaggle_session.sh --suite main --only proposed finetune er --seeds 0 --scale 0.25</code></pre>
+<p>If you don't have a test set (e.g. LIVE1), delete its entry from <code>eval:</code> in <code>configs/kaggle.yaml</code>, commit, and push.
+<code>check_data.py</code> must say <b>ALL GOOD</b> before you spend quota.</p>
+
+<h3>B3. How to run a session so nothing is lost</h3>
+<ol>
+  <li>Edit cell 4 for the session (table below) and set <code>PREV_RUNS</code> to last session's output (first session: delete <code>PREV_RUNS=...</code>).</li>
+  <li>Click <b>Save Version → Save &amp; Run All (Commit)</b>. It runs in the background for up to 12 h, so you can close the browser.
+      Everything in <code>/kaggle/working</code> is saved with that version.</li>
+  <li>Next session: <i>Add Input → Notebook Output</i> → pick that version. Find the path with <code>!ls /kaggle/input</code> and set <code>PREV_RUNS</code> to its <code>our/runs</code>.
+      If your own notebook's output can't be attached, use <i>New Dataset</i> from the output files and attach that dataset instead.</li>
+  <li>Check the end of the log: <code>runs/session_gpu0.log</code> (and <code>gpu1</code>). <i>"time budget used up"</i> is normal; the next session continues from the checkpoint.</li>
+  <li>Every few sessions, download <code>runs/</code> (Output → download) to your laptop as a backup.</li>
+</ol>
+<div class="box warn"><b class="t">Keep these the same across all sessions</b>
+Use the same <code>--scale</code> (0.25) and the same config for the whole free plan. Run names don't include the scale, so mixing scales would
+overwrite or mix results. Change the config only before the final runs start (after B4 session 2).</div>
+
+<h3>B4. Session plan (≈ 11 h each, T4 ×2; adjust after measuring speed in session 1)</h3>
+<table>
+<tr><th>#</th><th>Cell-4 arguments</th><th>What it produces</th></tr>
+<tr><td>1</td><td><code>--suite main --only proposed finetune --seeds 0 --scale 0.05 --eval_on val</code><br><span class="small">before it, in a separate cell: <code>python scripts/estimate_gpu_time.py --base configs/kaggle.yaml --suite main --seeds 0</code></span></td><td>Pilot plus your real speed. <b>Go / no-go 1</b> (section 6)</td></tr>
+<tr><td>2</td><td><code>--suite ablation --only abl_ewc10 abl_ewc1000 abl_no_ewc abl_replay100 --seeds 0 --scale 0.1 --eval_on val</code></td><td>Hyperparameters, then freeze <code>configs/kaggle.yaml</code> (commit and push)</td></tr>
+<tr><td>3–5</td><td><code>--suite main --only proposed finetune er ewc lwf rwf_style joint specialist_sr specialist_denoise specialist_deblur specialist_jpeg --seeds 0 --scale 0.25</code></td><td>Main table, seed 0. <b>Go / no-go 2</b></td></tr>
+<tr><td>6–7</td><td><code>--suite quant --seeds 0 --scale 0.25</code></td><td>The INT8 "deploy once" result</td></tr>
+<tr><td>8–9</td><td><code>--suite bits --only proposed_q_w6a8 proposed_q_w4a8 proposed_q_w8a8_ad4 finetune_q_w4a8 --seeds 0 --scale 0.25</code></td><td>Forgetting vs bits figure</td></tr>
+<tr><td>10–12</td><td><code>--suite main --only proposed finetune er --seeds 1 2 --scale 0.25</code>, then<br><code>--suite quant --only proposed_q_quantized finetune_q_quantized --seeds 1 2 --scale 0.25</code></td><td>Seeds for ± std</td></tr>
+<tr><td>13</td><td><code>--suite proposal --only icvgip_cl icvgip_cl_dino icvgip_cl_dino_freq --seeds 0 --scale 0.25</code></td><td>Proposal ladder (BLIP-2 runs are slow)</td></tr>
+<tr><td>14</td><td>analysis cell (section 9) instead of training</td><td>Probe, drift, figures, tables</td></tr>
+</table>
+<p class="small">If the quota runs out, cut from the bottom: session 13 first, then seeds 1–2 of the quant suite. With extra GPU time, add the full-schedule
+main runs on a separate config name (copy <code>kaggle.yaml</code> to <code>kaggle_full.yaml</code> and change <code>name:</code>):
+<code>--suite main --only proposed finetune er --seeds 0</code> and <code>--suite quant --only proposed_q_quantized --seeds 0</code>, with no <code>--scale</code>.</p>
+
+<div class="page-break"></div>
+<h2>5. Datasets: what you need, with file counts</h2>
+<p>On a lab machine, <code>scripts/download_data.sh</code> fetches the first four rows. On Kaggle, search <i>Add Input → Datasets</i> for each name and pick a
+copy whose image counts match this table; <code>check_data.py</code> prints the counts it finds.</p>
+<table>
+<tr><th>Dataset</th><th>Images</th><th>Split</th><th>Task</th><th>Where (check links)</th></tr>
+<tr><td>DIV2K train HR</td><td>800</td><td>train</td><td>SR, denoise, JPEG</td><td>data.vision.ee.ethz.ch/cvl/DIV2K</td></tr>
+<tr><td>DIV2K valid HR</td><td>100</td><td>test (compound) + probe</td><td>RQ4, RQ2</td><td>same</td></tr>
+<tr><td>Flickr2K HR</td><td>2650</td><td>train (2550) + <b>val</b> (100)</td><td>SR, denoise, JPEG</td><td>cv.snu.ac.kr/research/EDSR/Flickr2K.tar</td></tr>
+<tr><td>Set5 / Set14 / B100 / Urban100</td><td>5 / 14 / 100 / 100</td><td>test</td><td>SR ×4 (official LR_bicubic)</td><td>cv.snu.ac.kr/research/EDSR/benchmark.tar</td></tr>
+<tr><td>GoPro_Large</td><td>2103 train / 1111 test pairs</td><td>train, <b>val</b> (2 sequences), test</td><td>deblur</td><td>seungjunnah.github.io/Datasets/gopro</td></tr>
+<tr><td>BSD400, WED</td><td>400, 4744</td><td>train</td><td>denoise, JPEG</td><td>Restormer repo: <code>Denoising/download_data.py</code></td></tr>
+<tr><td>CBSD68, Kodak24, McMaster</td><td>68, 24, 18</td><td>test</td><td>denoise σ = 15 / 25 / 50</td><td>same; Kodak: r0k.us/graphics/kodak</td></tr>
+<tr><td>LIVE1, Classic5</td><td>29, 5</td><td>test</td><td>JPEG q = 10 / 20 / 30 / 40</td><td>test-set folders of the FBCNN / SwinIR repos</td></tr>
+<tr><td>RealSR / DRealSR</td><td>see the papers</td><td>test</td><td>real-world SR (for the comparison with [2]–[6])</td><td>github.com/csjcai/RealSR, the DRealSR repo</td></tr>
+<tr><td>SIDD, RealBlur (optional)</td><td>see the papers</td><td>test</td><td>real noise / real blur</td><td>official project pages</td></tr>
+</table>
+<div class="box"><b class="t">Rules that reviewers check</b>
+<ul>
+<li>SR test inputs are the <b>official MATLAB-bicubic</b> LR files; never regenerate them with PIL.</li>
+<li>Synthetic noise and JPEG test inputs use fixed seeds (the code handles this).</li>
+<li><code>check_data.py</code> must report no <b>LEAK</b> (a test image that is also a training image).</li>
+<li>Real-world test sets matter: synthetic-only papers are often rejected. Add RealSR and at least one of SIDD / RealBlur to <code>eval:</code>.</li>
+</ul></div>
+
+<h2>6. Go / no-go checkpoints</h2>
+<table>
+<tr><th>When</th><th>Check</th><th>If it fails</th></tr>
+<tr><td><b>1</b>: after the pilot (≈ 6 Dec)</td><td>Loss goes down; SR PSNR is above bicubic; denoised PSNR is clearly above the noisy input; NCM routing accuracy is above 0.8 on val.</td><td>Stop and send me <code>runs/*_val/results.json</code> and the log. Don't spend quota.</td></tr>
+<tr><td><b>2</b>: after main seed 0 (≈ 13 Dec)</td><td>Proposed has clearly less forgetting (BWT) than finetune and ER, with ACC close to joint training; routing is close to oracle.</td><td>Send me <code>runs/tables.md</code>. We decide whether the framing or the method needs changing before the INT8 suites.</td></tr>
+<tr><td><b>3</b>: after quant seed 0 (≈ 20 Dec)</td><td>INT8-from-task-1 loses less than about 0.3 dB of ACC versus FP32 and doesn't forget more.</td><td>The bit-width and drift analysis then becomes the main story.</td></tr>
+</table>
+
+<h2>7. Testing a trained model</h2>
+<pre><code>C=configs/cl_adapters.yaml; K=runs/proposed_s0/stage3.pt          # on Kaggle: C=configs/kaggle.yaml
+python evaluate.py --config $C --ckpt $K --routing oracle       # task label given
+python evaluate.py --config $C --ckpt $K --routing ncm          # task-free (main setting)
+python evaluate.py --config $C --ckpt $K --routing soft         # adapter mixture (compound degradations)
+python evaluate.py --config $C --ckpt runs/proposed_q_quantized_s0/stage3.pt --routing ncm   # INT8 model
+python qat.py --config $C --ckpt $K --sensitivity --export      # INT8 at the end + ONNX files
+python probe.py --ckpt $K --hq_dir datasets/DIV2K/valid_HR      # RQ2: does the embedding identify the degradation?
+python profile_model.py --ckpt $K --sizes 256x256,720x1280      # params, GFLOPs, latency</code></pre>
+
+<h2>8. Other methods (RwF, PromptIR, VOSR, ...)</h2>
+<p>For each method, <code>configs/external_baselines.yaml</code> says how to compare it. <b>RwF is the most important</b>: it is the closest prior work.
+Run <code>rwf_style</code> (already in the main suite) <b>and</b> RwF's official code (the link is on its arXiv page) on our splits.</p>
+<pre><code># 1. give every method exactly our test inputs (dump script in RUNBOOK.md, section 9)
+# 2. run its official inference; save outputs as results_external/&lt;Method&gt;/&lt;eval dataset name&gt;/&lt;image&gt;.png
+python eval_external.py --config configs/cl_adapters.yaml --method PromptIR --outputs results_external/PromptIR
+# 3. methods without code (FluxIR, DiffRes, FRAMER, DNF-SR): copy the paper's numbers into  reported:  in the registry
+# 4. fill params_M for every method in the registry (from its paper), for the size trade-off figure</code></pre>
+<p class="small">All-in-one models (PromptIR, AirNet, InstructIR) should be retrained on <b>our</b> training data with their official code. On Kaggle
+that takes about 2–3 sessions each, so do it only if quota remains; otherwise use their released models and say so in the paper.</p>
+
+<div class="page-break"></div>
+<h2>9. Analysis, figures and paper tables</h2>
+<pre><code># representation drift: FP32 vs INT8, proposed vs finetune
+for r in proposed_s0 proposed_q_quantized_s0 finetune_s0 finetune_q_quantized_s0; do
+  python analysis.py drift --run runs/$r --hq_dir datasets/DIV2K/valid_HR
+done
+python probe.py --ckpt runs/proposed_s0/stage3.pt --hq_dir datasets/DIV2K/valid_HR      # embeddings for t-SNE
+python aggregate.py                  # -> runs/tables.md + runs/tables.tex (booktabs)
+python figures.py all                # -> runs/figures/*.pdf + .png
+python figures.py visuals --config configs/cl_adapters.yaml --dataset Urban100_x4 --index 3 --crop 120,200,96 \
+   --ckpt Ours=runs/proposed_s0/stage3.pt --ckpt "Ours INT8"=runs/proposed_q_quantized_s0/stage3.pt \
+   --ckpt Finetune=runs/finetune_s0/stage3.pt --external RwF=results_external/RwF</code></pre>
+<table>
+<tr><th>Paper element</th><th>Source</th></tr>
+<tr><td>Table: main comparison (PSNR / SSIM, ACC, BWT, FGT, Δ to specialists)</td><td><code>aggregate.py</code>, table 1</td></tr>
+<tr><td>Table: task-free routing (oracle vs head vs NCM vs RwF-style early features vs soft)</td><td>table 2 + <code>figures.py routing</code></td></tr>
+<tr><td>Table: INT8 after every task (+ base KB and KB per new task)</td><td>table 5b</td></tr>
+<tr><td>Table: comparison with other methods (+ params)</td><td>table 6 + <code>figures.py tradeoff</code></td></tr>
+<tr><td>Figure: per-task scores after each stage (heatmaps), FP32 and INT8</td><td><code>figures.py rmatrix</code> (<code>--int8</code>)</td></tr>
+<tr><td>Figure: forgetting vs bit-width</td><td><code>figures.py bits</code></td></tr>
+<tr><td>Figure: representation drift (CKA) FP32 vs INT8</td><td><code>analysis.py drift</code> + <code>figures.py drift</code></td></tr>
+<tr><td>Figure: t-SNE of the FDI embedding; routing confusion</td><td><code>figures.py tsne</code>, <code>figures.py routing</code></td></tr>
+<tr><td>Figure: visual comparisons, including one failure case</td><td><code>figures.py visuals</code>. Choose images by a fixed rule (e.g. median PSNR), not the best-looking ones.</td></tr>
+<tr><td>Ablations, task order, proposal ladder</td><td>tables 1 and 4 for those variants</td></tr>
+</table>
+
+<h2>10. Edge device measurement</h2>
+<pre><code># on the device (e.g. Jetson Orin Nano), with the ONNX files from qat.py --export
+trtexec --onnx=model_sr_int8_qdq.onnx --int8 --saveEngine=sr_int8.plan
+trtexec --loadEngine=sr_int8.plan --iterations=200 --avgRuns=50      # report median "GPU Compute Time"</code></pre>
+<p>Report latency at 256×256 and 720p, model size, the size of each new-task update (KB, from table 5b), and power if you can
+measure it. If you have no Jetson, report ONNX Runtime CPU latency from <code>profile_model.py --onnx</code> and say so.</p>
+
+<h2>11. Finish-line checklist (by 31 Dec)</h2>
+<ul class="check">
+<li><code>check_data.py</code> passed: no missing data, no leakage; the hyperparameters were chosen on val and committed before the final runs</li>
+<li>Main suite seed 0, plus seeds 1–2 for proposed / finetune / ER</li>
+<li>Quant suite seed 0, plus seeds 1–2 for the two quantized key runs</li>
+<li>Bit-width suite (at least W4A8 and W6A8 for proposed and finetune)</li>
+<li>RwF: official code and our <code>rwf_style</code>, on the same splits</li>
+<li>At least one real-world test set per task family in <code>eval:</code></li>
+<li>Probe, drift analysis, all figures, <code>tables.tex</code> generated</li>
+<li>Edge latency measured (Jetson, or ONNX Runtime CPU as fallback)</li>
+<li><code>runs/</code> backed up in two places (laptop + Drive / Kaggle dataset)</li>
+<li>Full-schedule runs of proposed and proposed INT8 (if extra GPU time was found)</li>
+</ul>
+
+<h2>12. Troubleshooting, and what to send me</h2>
+<table>
+<tr><th>Problem</th><th>Fix</th></tr>
+<tr><td><code>CUDA out of memory</code></td><td>lower <code>batch</code> or <code>patch</code> in the stage; set <code>eval_tile: 192</code></td></tr>
+<tr><td>GPU utilisation below 70 %</td><td>the data loader is the bottleneck: use local disk (not NFS); set <code>workers</code> to the CPU count</td></tr>
+<tr><td>Loss becomes <code>nan</code></td><td><code>amp: false</code> in the config, or a lower <code>lr</code></td></tr>
+<tr><td>A run or session died</td><td>run the same command again; it resumes (at most 30 min lost)</td></tr>
+<tr><td>A <code>MISMATCH</code> / pairing warning from <code>check_data</code></td><td>LQ and HQ filenames differ; rename them so the stems match (an <code>x4</code> suffix is fine)</td></tr>
+<tr><td>Disk full</td><td><code>runs/*/replay.pt</code> is deleted after each finished run; also delete <code>runs/*/stage[0-2].pt</code> of finished runs if needed (keep <code>stage3.pt</code>)</td></tr>
+<tr><td>Kaggle: "GPU quota exceeded"</td><td>wait for the weekly reset (shown in your account), or continue on another option from section 1</td></tr>
+<tr><td>torch.hub / Hugging Face download fails</td><td>turn on Internet in the notebook settings (Kaggle) or pre-download on another machine</td></tr>
+</table>
+<div class="box ok"><b class="t">When you need help, send me</b>
+<ul>
+<li>the command you ran and the last 50 lines of the log</li>
+<li><code>runs/&lt;run&gt;/results.json</code> (or <code>results_partial.json</code>)</li>
+<li><code>runs/tables.md</code> once a suite is done</li>
+<li>the output of <code>check_data.py</code> and <code>estimate_gpu_time.py</code> for setup problems</li>
+</ul>
+Checkpoints aren't needed; JSON and logs are enough to diagnose almost everything.</div>
+
+<p class="small">Free-tier terms and conference dates come from third-party sources as of Nov 2026 and change often; check them on the
+official pages. GPU-hour figures are estimates; measure your own with <code>scripts/estimate_gpu_time.py</code>.</p>
+</body>
+</html>

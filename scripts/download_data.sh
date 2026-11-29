@@ -3,6 +3,7 @@
 # The rest need a browser or Google Drive (see RUNBOOK.md, step 3b).
 #
 #   bash scripts/download_data.sh            # run from the repo root
+#   CLEANUP=1 bash scripts/download_data.sh  # delete the archives after extracting (saves ~15 GB)
 #
 # Re-running skips archives that are already downloaded. Check that each link
 # still works; dataset hosts move files from time to time.
@@ -36,5 +37,6 @@ echo "extracting"
 [ -d DIV2K_valid_HR ] || unzip -q DIV2K_valid_HR.zip
 [ -d Flickr2K ] || tar -xf Flickr2K.tar
 [ -d benchmark ] || tar -xf benchmark.tar
+if [ "${CLEANUP:-0}" = 1 ]; then rm -f DIV2K_train_HR.zip DIV2K_valid_HR.zip Flickr2K.tar benchmark.tar; fi
 echo "done: $(pwd)"
 ls

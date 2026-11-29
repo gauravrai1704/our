@@ -37,10 +37,17 @@ def collect_patches(cfg, ck, per_task, patch=None):
     """
     from train import build_train_set
     out = {}
+    import os
+    from data.datasets import unpack
     rep = ck.get("replay")
+    if not rep:  # saved next to the checkpoints; the absolute path breaks when runs/ is moved
+        for f in (ck.get("replay_file"), os.path.join("runs", cfg["name"], "replay.pt")):
+            if f and os.path.exists(f):
+                rep = torch.load(f, weights_only=False)
+                break
     if rep and rep.get("store"):
         for t, items in rep["store"].items():
-            items = items[:per_task]
+            items = [unpack(a, b, rep.get("compact")) for a, b in items[:per_task]]
             out[int(t)] = (torch.stack([a for a, _ in items]), torch.stack([b for _, b in items]))
     for st in cfg["stages"]:
         tid = TASKS.index(st["task"])

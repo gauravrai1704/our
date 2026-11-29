@@ -32,6 +32,7 @@ import copy
 import os
 import subprocess
 import sys
+import time
 
 import yaml
 
@@ -227,6 +228,12 @@ def main():
     ap.add_argument("--shard", default="0/1", help="i/n: run every n-th config starting at i (one per GPU)")
     ap.add_argument("--eval_on", default="eval", choices=["eval", "val"],
                     help="val = hyperparameter search on the val split; eval = final test numbers")
+    ap.add_argument("--max_hours", type=float, default=0.0,
+                    help="total time budget for this invocation (free GPUs: ~11 for a 12 h session). "
+                         "The running job checkpoints and stops; re-run the same command next session")
+    ap.add_argument("--keep_replay", action="store_true",
+                    help="keep runs/<run>/replay.pt (~0.7 GB) after a run is finished; by default it is deleted "
+                         "(qat.py then calibrates on training patches instead)")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--qat", action="store_true", help="also run qat.py after each training run")
     a = ap.parse_args()
@@ -237,6 +244,7 @@ def main():
     if a.only:
         cfgs = [c for c in cfgs if c["variant"] in a.only]
     si, sn = map(int, a.shard.split("/"))
+    t_start = time.time()
     for i, cfg in enumerate(cfgs):
         path = os.path.join(a.out, cfg["name"] + ".yaml")
         yaml.safe_dump(cfg, open(path, "w"), sort_keys=False)
@@ -244,13 +252,29 @@ def main():
             continue
         run_name = cfg["name"] + ("_val" if a.eval_on == "val" else "")
         done = os.path.exists(os.path.join("runs", run_name, "results.json"))
-        print(f"{'[done] ' if done else ''}{path}")
-        if not a.run or done:
+        want_qat = a.qat and cfg["cl"].get("mode") != "joint" and a.eval_on == "eval" \
+            and cfg.get("qat", {}).get("continual", "none") != "quantized"
+        qat_done = os.path.exists(os.path.join("runs", run_name, "qat", "results.json"))
+        print(f"{'[done] ' if done and (qat_done or not want_qat) else ''}{path}")
+        if not a.run or (done and (qat_done or not want_qat)):
             continue
-        subprocess.run([sys.executable, "train.py", "--config", path, "--eval_on", a.eval_on, "--resume"], check=True)
-        if a.qat and cfg["cl"].get("mode") != "joint" and a.eval_on == "eval" \
-                and cfg.get("qat", {}).get("continual", "none") != "quantized":
+        left = a.max_hours - (time.time() - t_start) / 3600 if a.max_hours else 0
+        if a.max_hours and left < 0.25:
+            print("time budget used up; re-run the same command to continue")
+            return
+        if not done:
+            r = subprocess.run([sys.executable, "train.py", "--config", path, "--eval_on", a.eval_on, "--resume",
+                                "--max_hours", str(max(left, 0))])
+            if r.returncode == 3:
+                print("time budget used up; re-run the same command to continue")
+                return
+            if r.returncode != 0:
+                raise SystemExit(f"train.py failed on {path} (exit {r.returncode})")
+        if want_qat and not qat_done:
             subprocess.run([sys.executable, "qat.py", "--config", path], check=True)
+        rfile = os.path.join("runs", run_name, "replay.pt")
+        if not a.keep_replay and os.path.exists(rfile):
+            os.remove(rfile)
 
 
 if __name__ == "__main__":

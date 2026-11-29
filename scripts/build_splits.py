@@ -55,12 +55,24 @@ def main():
     ap.add_argument("--val_flickr", type=int, default=100)
     ap.add_argument("--gopro_val_seqs", type=int, default=2)
     ap.add_argument("--gopro_val_every", type=int, default=10)
+    # explicit locations, for datasets whose folder names differ (e.g. public Kaggle datasets)
+    ap.add_argument("--div2k_train", help="folder with the 800 DIV2K train HR images")
+    ap.add_argument("--div2k_valid", help="folder with the 100 DIV2K valid HR images")
+    ap.add_argument("--flickr2k", help="folder with the 2650 Flickr2K HR images")
+    ap.add_argument("--gopro", help="GoPro root containing train/<seq>/{blur,sharp} and test/<seq>/{blur,sharp}")
+    ap.add_argument("--benchmark", help="folder containing Set5/, Set14/, B100/, Urban100/ (each HR + LR_bicubic/X4)")
+    ap.add_argument("--link", nargs="*", default=[], metavar="NAME=PATH",
+                    help="link any other dataset, e.g. CBSD68=/kaggle/input/cbsd68/CBSD68")
     a = ap.parse_args()
     out = a.out
+    for kv in a.link:
+        name, path = kv.split("=", 1)
+        link_dir(path, os.path.join(out, name))
+        print(f"{name}: {len(images(path))} images (from --link)")
 
     # ---- DF2K + val
-    div_tr = first(a.raw, "DIV2K_train_HR")
-    fl = first(a.raw, "Flickr2K_HR")
+    div_tr = a.div2k_train or first(a.raw, "DIV2K_train_HR")
+    fl = a.flickr2k or first(a.raw, "Flickr2K_HR", "Flickr2K")
     if div_tr and fl:
         fl_imgs = images(fl)
         for f in images(div_tr):
@@ -72,19 +84,19 @@ def main():
         print(f"DF2K/HR: {len(images(os.path.join(out, 'DF2K/HR')))}  val/HR: {len(images(os.path.join(out, 'val/HR')))}")
     else:
         print("MISSING DIV2K_train_HR or Flickr2K_HR in", a.raw)
-    div_va = first(a.raw, "DIV2K_valid_HR")
+    div_va = a.div2k_valid or first(a.raw, "DIV2K_valid_HR")
     if div_va:
         link_dir(div_va, os.path.join(out, "DIV2K/valid_HR"))
 
     # ---- SR benchmarks (EDSR benchmark.tar layout: benchmark/<Set>/{HR,LR_bicubic/X4})
-    bench = first(a.raw, "benchmark")
+    bench = a.benchmark or first(a.raw, "benchmark")
     if bench:
         for s in sorted(os.listdir(bench)):
             link_dir(os.path.join(bench, s), os.path.join(out, "benchmark", s))
         print("benchmark:", sorted(os.listdir(os.path.join(out, "benchmark"))))
 
     # ---- GoPro
-    gp = first(a.raw, "GOPRO_Large", "GoPro_Large", "GOPRO")
+    gp = a.gopro or first(a.raw, "GOPRO_Large", "GoPro_Large", "GOPRO")
     if gp:
         seqs = {sp: sorted(d for d in glob.glob(os.path.join(gp, sp, "*")) if os.path.isdir(d)) for sp in ("train", "test")}
         val_seqs = seqs["train"][-a.gopro_val_seqs:] if a.gopro_val_seqs else []

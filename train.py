@@ -34,6 +34,7 @@ import json
 import math
 import os
 import random
+import sys
 import time
 
 import torch
@@ -199,7 +200,12 @@ def main():
     ap.add_argument("--config", required=True)
     ap.add_argument("--eval_on", default="eval", choices=["eval", "val"],
                     help="eval = test sets (final numbers); val = cfg.val sets (hyperparameter search)")
-    ap.add_argument("--resume", action="store_true", help="skip stages whose checkpoint exists in runs/<name>/")
+    ap.add_argument("--resume", action="store_true", help="skip stages whose checkpoint exists in runs/<name>/ "
+                    "and continue a stage from its last mid-stage checkpoint")
+    ap.add_argument("--ckpt_minutes", type=float, default=30.0, help="mid-stage checkpoint interval")
+    ap.add_argument("--max_hours", type=float, default=0.0,
+                    help="stop cleanly (checkpoint + exit code 3) after this many hours; 0 = no limit. "
+                         "For free GPUs with a session limit (Kaggle / Colab: 12 h), use ~11")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(args.config))
     if args.eval_on == "val":
@@ -251,6 +257,7 @@ def main():
             n_done -= 1
         R, R_int8, history = prog["R"][:n_done], prog.get("R_int8", [])[:n_done], prog["history"][:n_done]
         print(f"resuming {cfg['name']}: stages 0..{n_done - 1} done")
+    t_start = time.time()
     for si, st in enumerate(stages):
         t0 = time.time()
         if st["task"] == "joint":
@@ -279,8 +286,9 @@ def main():
                 model.load_state_dict(ck["model"])
                 if quantized:
                     set_act_mode(model, "quant")
-                if replay is not None and ck.get("replay"):
-                    replay.load_state_dict(ck["replay"])
+                rfile = os.path.join(out_dir, "replay.pt")
+                if replay is not None and (ck.get("replay") or os.path.exists(rfile)):
+                    replay.load_state_dict(ck.get("replay") or torch.load(rfile, weights_only=False))
                 if ck.get("ewc"):
                     ewc.load_state_dict(ck["ewc"])
                 if fdi_norm is not None and ck.get("fdi_norm"):
@@ -313,8 +321,45 @@ def main():
         for q in fresh_obs:
             q.mode = "observe_quant"
 
+        # mid-stage checkpoint: survives session limits on free GPUs (Kaggle / Colab)
+        last_path = os.path.join(out_dir, f"stage{si}_last.pt")
+        start_it = 0
+        if args.resume and os.path.exists(last_path):
+            lk = torch.load(last_path, map_location=dev, weights_only=False)
+            model.load_state_dict(lk["model"])
+            ema.shadow = lk["ema"]
+            opt.load_state_dict(lk["opt"])
+            scaler.load_state_dict(lk["scaler"])
+            if freq_mod is not None and lk.get("freq_mod"):
+                freq_mod.load_state_dict(lk["freq_mod"])
+            if fdi_norm is not None and lk.get("fdi_norm"):
+                fdi_norm.load_state_dict(lk["fdi_norm"])
+            if lwf is not None and lk.get("lwf_prev"):
+                lwf[0].load_state_dict(lk["lwf_prev"])
+            start_it = lk["it"]
+            if fresh_obs and start_it > qc["observer_warmup"]:
+                for q in fresh_obs:
+                    q.mode = "quant"
+            print(f"  resumed stage {si} at iteration {start_it}")
+
+        def save_last(it):
+            torch.save({"it": it, "model": model.state_dict(), "ema": ema.shadow, "opt": opt.state_dict(),
+                        "scaler": scaler.state_dict(), "freq_mod": freq_mod.state_dict() if freq_mod is not None else None,
+                        "fdi_norm": fdi_norm.state_dict() if fdi_norm is not None else None,
+                        "lwf_prev": lwf[0].state_dict() if lwf is not None else None}, last_path + ".tmp")
+            os.replace(last_path + ".tmp", last_path)  # atomic: a kill mid-save keeps the old file
+
+        t_ckpt = time.time()
         model.train()
-        for it in range(st["iters"]):
+        for it in range(start_it, st["iters"]):
+            if it > start_it and time.time() - t_ckpt > args.ckpt_minutes * 60:
+                save_last(it)
+                t_ckpt = time.time()
+            if args.max_hours and time.time() - t_start > args.max_hours * 3600:
+                save_last(it)
+                print(f"  time limit ({args.max_hours} h) reached at stage {si} iteration {it}; "
+                      "re-run with --resume to continue")
+                sys.exit(3)
             batches = [next(loader)]
             if n_rep:
                 batches.append(replay.sample(n_rep))
@@ -433,14 +478,21 @@ def main():
                         ("inferred", "ncm", "soft", "ncm_early")},
                         "int8_oracle": res_q, "int8_ncm": res_q_ncm, "minutes": (time.time() - t0) / 60})
         torch.save({"model": live, "ema": ema.shadow, "adapter_keys": adapter_keys, "seen_tasks": seen,
-                    "teacher_dim": teacher.dim if teacher else 0, "fdi_norm": fdi_norm.state_dict() if fdi_norm else None, "replay": replay.state_dict() if replay else None,
+                    "teacher_dim": teacher.dim if teacher else 0, "fdi_norm": fdi_norm.state_dict() if fdi_norm else None,
+                    # the replay buffer is large: one file per run (overwritten every stage), not per checkpoint
+                    "replay": None, "replay_file": os.path.abspath(os.path.join(out_dir, "replay.pt")) if replay else None,
                     "ewc": ewc.state_dict(), "cfg": cfg,
                     "freq_mod": freq_mod.state_dict() if freq_mod is not None else None,
                     "quantized": quant_kwargs(qc) if quantized else None},
                    os.path.join(out_dir, f"stage{si}.pt"))
+        if replay is not None:
+            torch.save(replay.state_dict(), os.path.join(out_dir, "replay.pt.tmp"))
+            os.replace(os.path.join(out_dir, "replay.pt.tmp"), os.path.join(out_dir, "replay.pt"))
         json.dump({"R": R, "R_int8": R_int8, "history": history}, open(partial, "w"))
         model.load_state_dict(live)
         lwf = prev = None  # free the previous-stage copy
+        if os.path.exists(last_path):
+            os.remove(last_path)
         print("  R row (PSNR):", [round(x, 2) for x in R[-1]])
 
     learned_at = [[s["task"] for s in stages].index(t) for t in eval_tasks] if mode != "joint" else None

@@ -15,7 +15,7 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset
 
-from .degrade import TASK_ID, degrade, sr_bicubic
+from .degrade import TASK_ID, degrade
 
 IMG_EXT = ("*.png", "*.jpg", "*.jpeg", "*.bmp", "*.tif", "*.tiff")
 
@@ -173,7 +173,19 @@ class ReplayBuffer:
                 "task": torch.tensor([p[0] for p in pick])}
 
     def state_dict(self):
-        return {"per_task": self.per_task, "store": self.store, "seen": self.seen}
+        """Compact: HQ as uint8 (it comes from 8-bit images, so this is exact), LQ as float16
+        (denoising LQ is unclipped float noise). ~4x smaller than float32."""
+        store = {t: [((l.half()), (h.clamp(0, 1) * 255).round().to(torch.uint8)) for l, h in v]
+                 for t, v in self.store.items()}
+        return {"per_task": self.per_task, "store": store, "seen": self.seen, "compact": True}
 
     def load_state_dict(self, s):
-        self.per_task, self.store, self.seen = s["per_task"], s["store"], s["seen"]
+        self.per_task, self.seen = s["per_task"], s["seen"]
+        self.store = {t: [unpack(l, h, s.get("compact")) for l, h in v] for t, v in s["store"].items()}
+
+
+def unpack(lq, hq, compact):
+    """Replay item from a saved buffer -> float32 (lq, hq)."""
+    if not compact:
+        return lq, hq
+    return lq.float(), hq.float() / 255.0
