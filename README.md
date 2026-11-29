@@ -36,7 +36,8 @@ configs/smoke.yaml   2-minute CPU end-to-end test on toy data
 configs/cl_adapters.yaml  real run
 ```
 
-See **[RUNBOOK.md](RUNBOOK.md)** for the full GPU-machine procedure (setup, datasets, splits, training, testing, tables).
+No GPU or disk of your own? Import the notebooks in **[kaggle/](kaggle/)** into Kaggle (data 1–3, then training);
+**[docs/GUIDE.pdf](docs/GUIDE.pdf)** walks through it. See **[RUNBOOK.md](RUNBOOK.md)** for the full GPU-machine procedure (setup, datasets, splits, training, testing, tables).
 
 ## Quick start
 

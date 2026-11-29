@@ -144,6 +144,18 @@ job's time limit. When a job ends, resubmit it; it continues where it stopped.</
 
 <div class="page-break"></div>
 <h2>4. Part B: free GPUs on Kaggle, session by session</h2>
+<div class="box ok"><b class="t">Easiest way: import the ready-made notebooks (nothing is stored on your computer)</b>
+The repo folder <code>kaggle/</code> has four notebooks. In Kaggle: <i>Create → New Notebook → File → Import Notebook</i>, then upload each one
+(download them from GitHub, or import from the GitHub URL).
+<ol>
+<li><code>01_data_sr.ipynb</code>: DIV2K, Flickr2K, SR benchmarks, Kodak24 (no GPU, ~30–60 min). Then <i>Output → New Dataset</i> <b>our-data-sr</b>.</li>
+<li><code>02_data_gopro.ipynb</code>: paste the GOPRO_Large.zip link from the GoPro page, run, then <i>New Dataset</i> <b>our-data-gopro</b>.</li>
+<li><code>03_data_test.ipynb</code>: CBSD68, McMaster, LIVE1, Classic5, RealSR/DRealSR, then <i>New Dataset</i> <b>our-data-test</b>.</li>
+<li><code>04_train.ipynb</code>: add the three datasets as inputs and the <code>GITHUB_TOKEN</code> secret, set <code>STEP</code>, then <i>Save &amp; Run All</i>.
+It builds the splits, drops missing datasets, restores previous runs, trains for ~10.5 h, and finally prints whether to
+repeat the step or move to the next one. Steps: pilot → sweep → main → quant → bits → seeds → proposal → analysis.</li>
+</ol>
+The cells below (B1–B4) explain what the notebooks do, for when you want to run things by hand.</div>
 <h3>B1. One-time setup</h3>
 <ol>
   <li>Create a Kaggle account and <b>verify your phone number</b> (Settings). Without it there is no GPU and no internet.</li>
